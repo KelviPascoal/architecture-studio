@@ -2,7 +2,7 @@
   "name": "architecture-studio",
   "displayName": "Architecture Studio",
   "description": "See your project by architecture: modules, files, Git changes and import diagnostics.",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "publisher": "kelvipascoal",
   "icon": "media/icon.png",
   "repository": {

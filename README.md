@@ -2,24 +2,24 @@
 
 VS Code extension for visual analysis of project architecture.
 
-**Status: v0.2.2.** Tabs: Architecture, Guide, About. Folder docs from `folder/folder.md`. The images in `docs/screens` are design mockups, not this version.
+**Status: v0.3.0.** Tabs: Architecture, Structure, Dependency Graph, Validation, Insights, Report, Guide, About. Folder docs from `folder/folder.md`. The images in `docs/screens` are design mockups, not this version.
 
 ## How it works
 1. `src/extension.ts` opens the page and reads Git status from the built-in Git extension.
 2. `src/worker.ts` runs `src/analyzer.ts` off the extension host when you click Analyze Project.
 3. `src/analyzer.ts` reads TS/JS imports with the TypeScript compiler and groups files into modules.
-4. `media/main.js` draws modules and files; clicking a file opens it in the editor.
+4. `media/main.js` and `media/views.js` draw the tabs; clicking a file opens it in the editor.
 
 ## Build and install
     npm install
     npm test
     npm run package
-    code --install-extension architecture-studio-0.2.2.vsix
+    code --install-extension architecture-studio-0.3.0.vsix
 
 Then open a project and run **Architecture Studio: Open** from the Command Palette.
 
-## Not in v0.2
-Java, dependency graph, report, modal editor, incremental analysis,
+## Not in v0.3
+Java, modal editor, incremental analysis,
 reading ESLint rules (so every import diagnostic is "suspect", not "violation").
 
 ## Requirements

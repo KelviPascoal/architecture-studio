@@ -3,9 +3,10 @@ import * as path from 'path';
 import * as ts from 'typescript';
 
 export interface Issue { level: 'violation' | 'suspect'; text: string; line: number; code: string; }
-export interface FileInfo { path: string; module: string; issues: Issue[]; }
+export interface FileInfo { path: string; module: string; issues: Issue[]; lines: number; test: boolean; usedBy: number; }
+export interface Unresolved { path: string; spec: string; line: number; }
 export interface Doc { folder: string; path: string; summary: string; }
-export interface Snapshot { docs: Doc[]; files: FileInfo[]; imports: number; unresolved: number; links: Record<string, number>; }
+export interface Snapshot { docs: Doc[]; files: FileInfo[]; imports: number; unresolved: Unresolved[]; links: Record<string, number>; suspectLinks: string[]; externals: string[]; cycles: string[][]; }
 
 const IGNORED = new Set(['node_modules', 'target', 'build', 'dist', '.git', 'coverage', 'out']);
 const SOURCE = /\.(tsx?|jsx?|mts|cts)$/;
@@ -46,6 +47,41 @@ function judge(source: string, target: string): string | undefined {
   return;
 }
 
+/** Tarjan's strongly connected components, iterative so that long import chains cannot overflow the stack. */
+function cycles(graph: Map<string, Set<string>>): string[][] {
+  const index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], on = new Set<string>();
+  const found: string[][] = [];
+  let next = 0;
+  for (const start of graph.keys()) {
+    if (index.has(start)) continue;
+    const work: [string, Iterator<string>][] = [];
+    const visit = (v: string) => {
+      index.set(v, next); low.set(v, next++); stack.push(v); on.add(v);
+      work.push([v, (graph.get(v) ?? new Set<string>()).values()]);
+    };
+    visit(start);
+    while (work.length) {
+      const [v, edges] = work[work.length - 1];
+      const step = edges.next();
+      if (!step.done) {
+        const w = step.value;
+        if (!index.has(w)) visit(w);
+        else if (on.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+        continue;
+      }
+      work.pop();
+      if (work.length) { const p = work[work.length - 1][0]; low.set(p, Math.min(low.get(p)!, low.get(v)!)); }
+      if (low.get(v) === index.get(v)) {
+        const group: string[] = [];
+        let w: string;
+        do { w = stack.pop()!; on.delete(w); group.push(w); } while (w !== v);
+        if (group.length > 1) found.push(group.sort());
+      }
+    }
+  }
+  return found.sort((a, b) => b.length - a.length);
+}
+
 export function analyze(root: string): Snapshot {
   const all: string[] = [];
   const docFiles: string[] = [];
@@ -79,15 +115,19 @@ export function analyze(root: string): Snapshot {
   };
 
   const rel = (f: string) => path.relative(root, f).split(path.sep).join('/');
-  const snapshot: Snapshot = { docs: [], files: [], imports: 0, unresolved: 0, links: {} };
+  const snapshot: Snapshot = { docs: [], files: [], imports: 0, unresolved: [], links: {}, suspectLinks: [], externals: [], cycles: [] };
+  const externals = new Set<string>();
+  const graph = new Map<string, Set<string>>();
+  const usedBy = new Map<string, Set<string>>();
   const caches = new Map<ts.CompilerOptions, ts.ModuleResolutionCache>();
 
   for (const file of all) {
     const name = rel(file);
-    const info: FileInfo = { path: name, module: moduleOf(name), issues: [] };
+    const info: FileInfo = { path: name, module: moduleOf(name), issues: [], lines: 0, test: isTest(name), usedBy: 0 };
     snapshot.files.push(info);
     let text: string;
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    info.lines = text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0;
     const options = optionsFor(path.dirname(file));
     let cache = caches.get(options);
     if (!cache) caches.set(options, cache = ts.createModuleResolutionCache(root, x => x, options));
@@ -98,24 +138,40 @@ export function analyze(root: string): Snapshot {
       const hit = ts.resolveModuleName(spec, file, options, ts.sys, cache).resolvedModule;
       if (!hit || hit.isExternalLibraryImport || hit.resolvedFileName.includes('/node_modules/')) {
         const local = spec.startsWith('.') || Object.keys(options.paths ?? {}).some(k => k !== '*' && spec.startsWith(k.replace('*', '')));
-        if (!hit && local) snapshot.unresolved++;
+        const line = text.slice(0, imp.pos).split('\n').length;
+        if (!hit && local) snapshot.unresolved.push({ path: name, spec, line });
+        else if (!local) externals.add(spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/'));
         continue;
       }
       const target = rel(hit.resolvedFileName);
       if (target.startsWith('..')) continue;
       snapshot.imports++;
       const to = moduleOf(target);
+      if (!usedBy.has(target)) usedBy.set(target, new Set());
+      usedBy.get(target)!.add(name);
+      if (info.test) continue;
+      // Type-only imports disappear at build time, so they cannot form a runtime cycle.
+      const before = text.slice(0, imp.pos);
+      const statement = before.slice(Math.max(before.lastIndexOf('import'), before.lastIndexOf('export')));
+      if (!/^(import|export)\s+type\s/.test(statement)) {
+        if (!graph.has(name)) graph.set(name, new Set());
+        graph.get(name)!.add(target);
+      }
+      const why = judge(info.module, to);
       if (to !== info.module) {
         const key = info.module + '>' + to;
         snapshot.links[key] = (snapshot.links[key] ?? 0) + 1;
+        if (why && !snapshot.suspectLinks.includes(key)) snapshot.suspectLinks.push(key);
       }
-      const why = isTest(name) ? undefined : judge(info.module, to);
       if (why) {
         const line = text.slice(0, imp.pos).split('\n').length;
         info.issues.push({ level: 'suspect', text: why, line, code: text.split('\n')[line - 1].trim() });
       }
     }
   }
+  for (const info of snapshot.files) info.usedBy = usedBy.get(info.path)?.size ?? 0;
+  snapshot.externals = [...externals].sort();
+  snapshot.cycles = cycles(graph);
   for (const file of docFiles) {
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }

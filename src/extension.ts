@@ -29,7 +29,8 @@ export function activate(context: vscode.ExtensionContext) {
     return out;
   };
 
-  const send = () => panel?.webview.postMessage({ type: 'state', snapshot, git: changes(), busy: !!worker });
+  // The snapshot only travels when it changes; Git updates stay small.
+  const send = (full = true) => panel?.webview.postMessage({ type: 'state', ...(full ? { snapshot } : {}), git: changes(), busy: !!worker });
   const stop = () => { worker?.terminate(); worker = undefined; };
 
   const run = () => {
@@ -51,7 +52,7 @@ export function activate(context: vscode.ExtensionContext) {
     git = api?.getAPI(1);
     const watched: vscode.Disposable[] = [];
     let timer: NodeJS.Timeout | undefined;
-    const refresh = () => { clearTimeout(timer); timer = setTimeout(send, 300); };
+    const refresh = () => { clearTimeout(timer); timer = setTimeout(() => send(false), 300); };
     const watch = (r: any) => watched.push(r.state.onDidChange(refresh));
     git?.repositories.forEach(watch);
     if (git) watched.push(git.onDidOpenRepository((r: any) => { watch(r); refresh(); }));
@@ -76,6 +77,9 @@ export function activate(context: vscode.ExtensionContext) {
           vscode.window.showWarningMessage('Could not open ' + doc.path + '. Run Analyze Project again.');
         }
       }
+      if (m.type === 'export' && typeof m.text === 'string') {
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'markdown', content: m.text }));
+      }
       if (m.type === 'open' && snapshot?.files.some(f => f.path === m.path)) {
         const position = new vscode.Position(Math.max(0, (m.line ?? 1) - 1), 0);
         await vscode.window.showTextDocument(vscode.Uri.joinPath(root!, m.path), { selection: new vscode.Range(position, position), preview: true });
@@ -90,5 +94,5 @@ function html(webview: vscode.Webview, base: vscode.Uri, root: vscode.Uri) {
   const name = path.basename(root.fsPath).replace(/[&<>"]/g, '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource};">
-<link rel="stylesheet" href="${uri('main.css')}"></head><body data-project="${name}"><div id="app"></div><script src="${uri('main.js')}"></script></body></html>`;
+<link rel="stylesheet" href="${uri('main.css')}"></head><body data-project="${name}"><div id="app"></div><script src="${uri('views.js')}"></script><script src="${uri('main.js')}"></script></body></html>`;
 }
