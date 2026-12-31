@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1
+
+- Icons for each type of folder and file, from Material Icon Theme.
+- Full screen button. Press Esc to leave.
+- Compact header: name, tabs and actions in one row.
+- Responsive layout for narrow windows and split editors.
+- Free layout option in the Dependency Graph.
+
 ## 0.5.0
 
 - New architecture diagram, with the identified architecture, evidence and external systems.

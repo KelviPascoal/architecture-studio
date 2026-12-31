@@ -35,6 +35,8 @@ The borders and labels show where the work is happening:
 | Yellow, `suspect` | An import crosses a common boundary |
 | Red, `violation` | An import breaks an ESLint rule of your project |
 
+Use **Full screen** to give the drawing the whole window, and `Esc` to leave. The layout adapts to narrow windows and split editors.
+
 ### Import diagnostics
 A **suspect** label appears when one feature imports from another, a feature imports from `app` or `pages`, or shared code imports from a feature. Clicking the file opens it at that line.
 
@@ -49,8 +51,8 @@ Roles such as controller, service and repository come from annotations. A contro
 
 | Tab | What it shows |
 | --- | --- |
-| **Structure** | All folders and files, as a list or a connected map. **Changes only** shows what you are about to commit |
-| **Dependency Graph** | Which modules import which, with the counts. Click a module to isolate it |
+| **Structure** | All folders and files, as a list or a connected map, with an icon for each type. **Changes only** shows what you are about to commit |
+| **Dependency Graph** | Which modules import which, in columns or a free layout. Click a module to isolate it |
 | **Validation** | Rule violations, boundary imports, cycles and unresolved imports, each with its evidence |
 | **Insights** | Counts from your files, Spring endpoints and external packages |
 | **Report** | The predominant architecture, patterns found and points to review. Exports to Markdown |
@@ -120,5 +122,9 @@ Created by Kelvi Pascoal: [GitHub](https://github.com/KelviPascoal) | [LinkedIn]
     npm run package
 
 `src/extension.ts` has the VS Code integration, `src/analyzer.ts` runs in a worker (the TypeScript compiler reads TS/JS and tree-sitter reads Java), and the files in `media/` draw the tabs. After a build, `node test/e2e.js <project folder>` runs the built extension against a project. See also the [product requirements](docs/requirements.md).
+
+## Credits
+
+File and folder icons from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).
 
 License: [MIT](LICENSE)

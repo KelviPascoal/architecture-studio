@@ -83,9 +83,11 @@ function graphView(snapshot, git, ui) {
   const size = a => snapshot.files.filter(f => prefixOf(f.module) === a).length;
   if (!apps.includes(ui.app)) ui.app = apps.find(a => !a) ?? [...apps].sort((a, b) => size(b) - size(a))[0];
   const files = snapshot.files.filter(f => !f.test && prefixOf(f.module) === ui.app);
-  const layers = layersOf(files), featured = layers.rows.some(r => r.name === 'features');
+  // Columns is the default, organized view. Free is the second option.
+  const columns = ui.graphMode !== 'Free';
+  const layers = layersOf(files), featured = !columns && layers.rows.some(r => r.name === 'features');
   const alias = new Map(), nodes = new Map(), rows = [];
-  for (const row of layers.rows) {
+  for (const row of columns ? [] : layers.rows) {
     if (row.name === 'other' && featured) continue;
     let boxes = row.boxes.map(b => ({ id: b.id, label: b.label, kind: row.name === 'features' ? 'feature' : row.name }));
     // With feature modules, the whole shared layer is one base node.
@@ -101,13 +103,18 @@ function graphView(snapshot, git, ui) {
     l.count += count; l.keys.push(key);
     if (snapshot.suspectLinks.includes(key)) l.suspect = true;
   }
-  const W = 190, H = 58, GAPX = 150, GAPY = 110, width = 3 * W + 2 * GAPX + 80;
+  const W = columns ? 180 : 190, H = columns ? 46 : 58, GAPX = columns ? 130 : 150, GAPY = columns ? 18 : 110;
+  // One column per layer, modules stacked inside it.
+  if (columns) layers.rows.forEach((row, x) => row.boxes.slice().sort((a, b) => a.label.localeCompare(b.label)).forEach((b, y) =>
+    nodes.set(b.id, { id: b.id, label: b.label, kind: '', x: 30 + x * (W + GAPX), y: 40 + y * (H + GAPY), row: y, column: x })));
+  const width = columns ? Math.max(700, 60 + layers.rows.length * (W + GAPX)) : 3 * W + 2 * GAPX + 80;
   rows.forEach((list, y) => list.forEach((n, x) => {
     n.x = (width - (list.length * W + (list.length - 1) * GAPX)) / 2 + x * (W + GAPX); n.y = 20 + y * (H + GAPY); n.row = y; nodes.set(n.id, n);
   }));
-  const height = 40 + rows.length * H + Math.max(0, rows.length - 1) * GAPY + 30;
-  const image = svg('svg', { class: 'arch', viewBox: `0 0 ${width} ${height}`, width: '100%', role: 'group', 'aria-label': t('Dependency Graph') });
+  const height = columns ? 60 + Math.max(1, ...layers.rows.map(r => r.boxes.length)) * (H + GAPY) : 40 + rows.length * H + Math.max(0, rows.length - 1) * GAPY + 30;
+  const image = svg('svg', { class: 'arch' + (columns ? ' calm' : '') + (ui.module ? ' isolated' : ''), viewBox: `0 0 ${width} ${height}`, width: '100%', role: 'group', 'aria-label': t('Dependency Graph') });
   const hidden = [], pills = [];
+  if (columns) layers.rows.forEach((row, x) => image.append(svg('text', { class: 'caption', x: 30 + x * (W + GAPX), y: 24 }, row.name)));
   for (const l of links.values()) {
     const a = nodes.get(l.from), b = nodes.get(l.to);
     if (!a || !b) continue;
@@ -115,7 +122,12 @@ function graphView(snapshot, git, ui) {
     const active = !ui.module || l.from === ui.module || l.to === ui.module;
     let x1 = a.x + W / 2, y1 = a.y + H / 2, x2 = b.x + W / 2, y2 = b.y + H / 2, cx1, cy1, cx2, cy2;
     const back = links.has(l.to + '>' + l.from) ? (l.from < l.to ? -14 : 14) : 0;
-    if (a.row === b.row) {
+    if (columns) {
+      const same = a.column === b.column, right = b.column > a.column;
+      x1 = right || same ? a.x + W : a.x; x2 = same ? b.x + W : right ? b.x : b.x + W;
+      y1 -= same ? 7 : back / 2; y2 += same ? 7 : -back / 2;
+      cx1 = same ? x1 + 60 : (x1 + x2) / 2; cx2 = same ? x2 + 60 : (x1 + x2) / 2; cy1 = y1; cy2 = y2;
+    } else if (a.row === b.row) {
       const right = b.x > a.x, far = Math.abs(a.x - b.x) > W + GAPX;
       x1 += right ? W / 2 : -W / 2; x2 += right ? -W / 2 : W / 2; y1 += back; y2 += back;
       cx1 = x1 + (x2 - x1) / 3; cx2 = x2 - (x2 - x1) / 3; cy1 = cy2 = y1 + (far ? 80 : 0);
@@ -127,8 +139,13 @@ function graphView(snapshot, git, ui) {
     const cls = (l.suspect ? 'warn' : 'ok') + (active ? '' : ' dim') + (ui.edge === l.from + '>' + l.to ? ' hot' : '');
     const angle = Math.atan2(y2 - cy2, x2 - cx2) * 180 / Math.PI || (x2 > x1 ? 0 : 180);
     image.append(svg('path', { class: 'flow ' + cls, d: `M${x1} ${y1} C${cx1} ${cy1} ${cx2} ${cy2} ${x2} ${y2}` }),
-      svg('path', { class: 'head ' + cls, d: 'M0 0 l-11 -6 v12 z', transform: `translate(${x2} ${y2}) rotate(${angle})` }));
-    const px = (x1 + 3 * cx1 + 3 * cx2 + x2) / 8, py = (y1 + 3 * cy1 + 3 * cy2 + y2) / 8;
+      svg('path', { class: 'head ' + cls, d: columns ? 'M0 0 l-7 -3.5 v7 z' : 'M0 0 l-11 -6 v12 z', transform: `translate(${x2} ${y2}) rotate(${angle})` }));
+    // Counts stay hidden in columns until a module or link is chosen, which keeps the lines readable.
+    if (columns && !(ui.module && active) && ui.edge !== l.from + '>' + l.to) continue;
+    // A link that skips a column gets its count beside the target, so it never sits on a box in between.
+    const at = columns && Math.abs(a.column - b.column) > 1 ? 0.88 : 0.5, u = 1 - at;
+    const point = (p0, p1, p2, p3) => u * u * u * p0 + 3 * u * u * at * p1 + 3 * u * at * at * p2 + at * at * at * p3;
+    const px = point(x1, cx1, cx2, x2), py = point(y1, cy1, cy2, y2);
     const w = String(l.count).length * 9 + 20;
     pills.push(activate(svg('g', { class: 'pill click ' + cls, tabindex: '0', role: 'button', 'aria-label': `${l.from} → ${l.to}: ${l.count}` },
       svg('rect', { x: px - w / 2, y: py - 12, width: w, height: 24, rx: 12 }), svg('text', { x: px, y: py + 5 }, String(l.count))), () => { ui.edge = l.from + '>' + l.to; ui.module = ''; render(); }));
@@ -154,7 +171,9 @@ function graphView(snapshot, git, ui) {
   const legend = (cls, text) => el('span', { className: 'key' }, el('i', { className: cls }), t(text));
   const select = apps.length > 1 && el('select', { onchange: e => { ui.app = e.target.value; ui.module = ui.edge = ''; render(); } }, ...apps.map(a => el('option', { value: a, textContent: a || '(root)' })));
   if (select) select.value = ui.app;
-  return split([...heading(t('Module dependencies'), t('Each number is the count of imports found. Test files are excluded.')), select && el('label', {}, t('Application '), select),
+  const mode = (id, name) => el('button', { className: 'tab' + ((columns ? 'Columns' : 'Free') === id ? ' on' : ''), textContent: t(name), ariaPressed: String((columns ? 'Columns' : 'Free') === id), onclick: () => { ui.graphMode = id; ui.edge = ui.module = ''; save(); render(); } });
+  return split([el('div', { className: 'title' }, el('h2', { textContent: t('Module dependencies') }), grow(), mode('Columns', 'Columns'), mode('Free', 'Free layout')),
+    el('p', { className: 'muted', textContent: columns ? t('Click a module to isolate its imports and see the counts. Test files are excluded.') : t('Each number is the count of imports found. Test files are excluded.') }), select && el('label', {}, t('Application '), select),
     el('div', { className: 'graph' }, image),
     hidden.length && el('p', { className: 'muted', textContent: t('features → shared (hidden for readability): {0}', hidden.sort((a, b) => b.count - a.count).map(l => `${label(l.from)} ${l.count}`).join(', ')) }),
     el('div', { className: 'legend' }, legend('ok', 'Proven import'), legend('warn', 'Suspect'))], side);

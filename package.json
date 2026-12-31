@@ -2,7 +2,7 @@
   "name": "architecture-studio",
   "displayName": "Architecture Studio",
   "description": "See your project by architecture: TypeScript and Java Spring Boot, folder map, documentation, Git changes and diagnostics.",
-  "version": "0.5.0",
+  "version": "0.7.1",
   "publisher": "kelvipascoal",
   "repository": {
     "type": "git",
@@ -92,7 +92,7 @@
     }
   },
   "scripts": {
-    "build": "node copy-wasm.js && esbuild src/extension.ts src/worker.ts --bundle --minify --platform=node --target=node18 --external:vscode --outdir=dist --alias:web-tree-sitter=./node_modules/web-tree-sitter/web-tree-sitter.cjs",
+    "build": "node copy-wasm.js && node make-icons.js && esbuild src/extension.ts src/worker.ts --bundle --minify --platform=node --target=node18 --external:vscode --outdir=dist --alias:web-tree-sitter=./node_modules/web-tree-sitter/web-tree-sitter.cjs",
     "check": "tsc --noEmit",
     "test": "npm run build && esbuild src/analyzer.ts --bundle --platform=node --outfile=test/analyzer.js --alias:web-tree-sitter=./node_modules/web-tree-sitter/web-tree-sitter.cjs && node test/run.js",
     "package": "npm run build && vsce package --no-dependencies"
@@ -106,6 +106,7 @@
     "@types/vscode": "1.85",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
+    "material-icon-theme": "^5.41.0",
     "tree-sitter-java": "^0.23.5",
     "typescript": "^5.9.3"
   },

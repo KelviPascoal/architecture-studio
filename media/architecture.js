@@ -227,9 +227,9 @@ function architectureView(snapshot, git, ui) {
   }
   if (rows.length) main.append(layerDiagram(snapshot, git, ui, files, unit?.name, externals));
   const mode = name => el('button', { className: 'tab' + (ui.archMode === name ? ' on' : ''), textContent: t(name), ariaPressed: String(ui.archMode === name), onclick: () => { ui.archMode = name; save(); render(); } });
-  main.insertBefore(el('div', { className: 'toolbar' }, mode('Diagram'), mode('Modules and files')), main.children[2] || null);
+  main.firstChild.append(grow(), mode('Diagram'), mode('Modules and files'));
   if (ui.archMode !== 'Diagram') {
-    while (main.children.length > 3) main.lastChild.remove();
+    while (main.children.length > 2) main.lastChild.remove();
     main.append(moduleCards(snapshot, git, ui));
     return main;
   }

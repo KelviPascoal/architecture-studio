@@ -3,9 +3,9 @@ const app = document.getElementById('app');
 const stored = api.getState() || {};
 const ui = {
   view: stored.view || 'Architecture', mode: stored.mode || 'List', folders: new Set(stored.folders || ['src']), modules: new Set(stored.modules || []),
-  changesOnly: false, overlays: new Set(stored.overlays || ['Architecture', 'Problems', 'Documentation']), picked: '', edge: '', item: '', archMode: stored.archMode || 'Diagram', theme: stored.theme || '', selected: '', service: '', allFeatures: false, showFiles: false, app: undefined, module: '', limit: 100, zoom: 1, scroll: undefined,
+  changesOnly: false, overlays: new Set(stored.overlays || ['Architecture', 'Problems', 'Documentation']), picked: '', edge: '', item: '', archMode: stored.archMode || 'Diagram', graphMode: stored.graphMode || 'Columns', theme: stored.theme || '', selected: '', service: '', allFeatures: false, showFiles: false, app: undefined, module: '', limit: 100, zoom: 1, scroll: undefined,
 };
-const save = () => api.setState({ view: ui.view, mode: ui.mode, theme: ui.theme, archMode: ui.archMode, overlays: [...ui.overlays], folders: [...ui.folders], modules: [...ui.modules] });
+const save = () => api.setState({ view: ui.view, mode: ui.mode, theme: ui.theme, archMode: ui.archMode, graphMode: ui.graphMode, overlays: [...ui.overlays], folders: [...ui.folders], modules: [...ui.modules] });
 let state = {};
 let doc;
 
@@ -16,30 +16,64 @@ const VIEWS = {
 
 function render() {
   const { snapshot, git = {}, busy } = state;
-  const header = el('header', {}, el('h1', { textContent: 'Architecture Studio' }), el('span', { className: 'muted', textContent: document.body.dataset.project }), grow());
-  if (snapshot) header.append(el('span', { className: 'muted', textContent: busy ? t('Updating…') : t('{0} files, {1} internal imports, {2} unresolved', snapshot.files.length, snapshot.imports, snapshot.unresolved.length) }));
+  const status = !snapshot ? '' : busy ? t('Updating…') : t('{0} files, {1} internal imports, {2} unresolved', snapshot.files.length, snapshot.imports, snapshot.unresolved.length);
   document.body.classList.toggle('theme-dark', ui.theme === 'dark');
   document.body.classList.toggle('theme-light', ui.theme === 'light');
+  document.body.classList.toggle('full', !!ui.full);
   const current = ui.theme || (document.body.classList.contains('vscode-light') ? 'light' : 'dark');
-  header.append(el('div', { className: 'segment' }, ...['dark', 'light'].map(name => el('button', {
-    className: current === name ? 'on' : '', textContent: t(name === 'dark' ? 'Dark' : 'Light'), ariaPressed: String(current === name),
-    onclick: () => { ui.theme = name; save(); render(); },
-  }))));
-  header.append(el('button', { textContent: t(busy ? 'Cancel' : 'Analyze Project'), onclick: () => api.postMessage({ type: busy ? 'cancel' : 'analyze' }) }));
   const tabs = el('nav', {}, ...Object.keys(VIEWS).map(name => el('button', {
     className: 'tab' + (ui.view === name ? ' on' : ''), textContent: t(name), ariaCurrent: ui.view === name ? 'page' : 'false',
     onclick: () => { ui.view = name; save(); render(); },
   })));
-  const nodes = [header, tabs];
+  // One row: name, tabs and actions. The counts are dropped first when the window is narrow.
+  const header = el('header', {}, el('h1', { textContent: 'Architecture Studio', title: status }), el('span', { className: 'muted project', textContent: document.body.dataset.project, title: status }),
+    tabs, grow(), el('span', { className: 'muted status', textContent: status }),
+    el('div', { className: 'segment' }, ...['dark', 'light'].map(name => el('button', {
+      className: current === name ? 'on' : '', textContent: t(name === 'dark' ? 'Dark' : 'Light'), ariaPressed: String(current === name),
+      onclick: () => { ui.theme = name; save(); render(); },
+    }))),
+    el('button', { className: 'secondary', textContent: t('Full screen'), onclick: () => setFull(true) }),
+    el('button', { textContent: t(busy ? 'Cancel' : 'Analyze Project'), onclick: () => api.postMessage({ type: busy ? 'cancel' : 'analyze' }) }));
+  const nodes = [header];
+  if (ui.full) nodes.push(el('button', { className: 'secondary exitfull', textContent: t('Exit full screen'), title: 'Esc', onclick: () => setFull(false) }));
   if (ui.view === 'Guide' || ui.view === 'About') nodes.push(VIEWS[ui.view]());
   else if (!snapshot) nodes.push(busy ? progressBox() : el('p', { textContent: t('Click Analyze Project to map modules, imports and Git changes.') }));
   else if (!snapshot.files.length) nodes.push(el('p', { textContent: t('No TypeScript, JavaScript or Java files found.') }));
   else nodes.push(VIEWS[ui.view](snapshot, git, ui));
   document.querySelectorAll('.hovercard').forEach(n => n.remove());
-  const y = window.scrollY;
+  const y = window.scrollY, side = app.querySelector('aside')?.scrollTop || 0;
   app.replaceChildren(...nodes);
+  fit();
+  const aside = app.querySelector('aside');
+  if (aside) aside.scrollTop = side;
   window.scrollTo(0, y);
 }
+
+// Sizes the drawing and the side panel to the window, so the page only scrolls when the window is too small.
+function fit() {
+  const MIN = 320;
+  const aside = app.querySelector('aside'), drawing = app.querySelector('.canvas, svg.arch');
+  const top = node => node.getBoundingClientRect().top + window.scrollY;
+  const beside = aside && window.innerWidth > 900;
+  if (aside) aside.style.maxHeight = beside ? Math.max(MIN, window.innerHeight - top(aside) - 8) + 'px' : '';
+  if (!drawing) return;
+  drawing.style.height = '';
+  // In a narrow window the diagram keeps a readable size and is scrolled sideways, instead of being shrunk.
+  if (drawing.viewBox && window.innerWidth <= 900) return;
+  const stage = drawing.closest('.stage') || drawing.parentElement;
+  const below = stage.lastElementChild.getBoundingClientRect().bottom - drawing.getBoundingClientRect().bottom;
+  const room = Math.max(MIN, window.innerHeight - top(drawing) - Math.max(0, below) - 14);
+  const box = drawing.viewBox?.baseVal;
+  drawing.style.height = (box ? Math.min(room, drawing.clientWidth * box.height / box.width) : room) + 'px';
+}
+window.addEventListener('resize', fit);
+
+function setFull(on) {
+  ui.full = on;
+  api.postMessage({ type: 'fullscreen', on });
+  render();
+}
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.full && !document.querySelector('dialog')) setFull(false); });
 
 // Markdown is shown with text nodes only, so file content can never run as HTML.
 function markdown(text) {
@@ -79,7 +113,7 @@ function guide() {
     ['What you can do', 'See your project by architecture, browse it as a list or a map, edit files, read folder documentation and review Git changes before committing. Works with TypeScript, JavaScript and Java with Spring Boot.'],
     ['Architecture', 'The layers and feature modules drawn from your imports, with the number of imports between them and the external systems. Click a block to see its evidence, documentation and files.'],
     ['Structure', 'All folders and files. List is compact. Map draws them as a connected tree. A DOC mark opens the folder documentation. "Changes only" shows what you are about to commit.'],
-    ['Dependency Graph', 'Who imports whom, by module. Click a module to isolate it. Outlines show Git changes.'],
+    ['Dependency Graph', 'Who imports whom, by module, in columns or in a free layout. Click a module to isolate it. Outlines show Git changes.'],
     ['Validation', 'Rule violations from ESLint, boundary imports, cycles and unresolved imports.'],
     ['Insights', 'Counts from your files, Spring endpoints and external packages.'],
     ['Report', 'The predominant architecture, patterns found and points to review. Export it as Markdown.'],

@@ -5,3 +5,4 @@ tsconfig.json
 .gitignore
 docs/**
 copy-wasm.js
+make-icons.js

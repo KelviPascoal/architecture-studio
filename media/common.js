@@ -31,7 +31,30 @@ function iconOf(path, info) {
   const ext = path.split('.').pop().toLowerCase();
   return ['other', EXTENSIONS[ext] || '·'];
 }
-const badge = (path, info) => { const [role, letter] = iconOf(path, info); return el('span', { className: 'badge r-' + role, textContent: letter, title: role }); };
+// File and folder icons come from Material Icon Theme.
+const lightTheme = () => document.body.classList.contains('theme-light') || (document.body.classList.contains('vscode-light') && !document.body.classList.contains('theme-dark'));
+const iconUrl = name => `${document.body.dataset.icons}/${name}.svg`;
+const lookup = (table, key) => (lightTheme() && ICONS.light[table][key]) || ICONS[table][key];
+function fileIcon(path) {
+  const name = path.split('/').pop().toLowerCase(), parts = name.split('.');
+  let found = lookup('files', name);
+  // The longest extension wins, so "spec.ts" comes before "ts".
+  for (let i = 1; !found && i < parts.length; i++) found = lookup('ext', parts.slice(i).join('.'));
+  return iconUrl(found || ICONS.file);
+}
+function folderIcon(name, open) {
+  // A chain such as java/com/acme takes the icon of the last part that has one.
+  const found = name.toLowerCase().split('/').reverse().map(part => lookup('folders', part)).find(Boolean) || ICONS.folder;
+  return iconUrl(open ? found + '-open' : found);
+}
+const image = src => el('img', { className: 'ico', src, alt: '' });
+// Java files also keep a letter for their Spring role, which the icon set cannot tell apart.
+const SPRING = ['controller', 'service', 'repository', 'entity', 'mapper', 'config', 'advice', 'dto', 'client', 'app', 'interface', 'enum'];
+const springRole = info => info && info.lang === 'java' && SPRING.includes(info.role) ? info.role : '';
+function badge(path, info) {
+  const role = springRole(info);
+  return role ? el('span', { className: 'icons' }, image(fileIcon(path)), el('span', { className: 'badge r-' + role, textContent: ROLES[role], title: role })) : image(fileIcon(path));
+}
 
 const issueText = i => t(i.key, ...i.args);
 function issueTags(issues) {

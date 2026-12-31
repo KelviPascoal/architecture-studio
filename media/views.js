@@ -24,6 +24,9 @@ function connectionMap(snapshot, links, label) {
     image.append(svg('g', { class: 'node' + (p.external ? ' ext' : '') }, svg('rect', { x: p.x, y: p.y, width: W, height: H, rx: p.external ? 2 : 8 }),
       svg('text', { x: p.x + W / 2, y: p.y + H / 2 + 4 }, short(name, 28)), svg('title', {}, name)));
   }
+  // A tall map of services is drawn small to keep the diagram below in view; a click shows it full size.
+  image.addEventListener('click', () => { image.classList.toggle('large'); fit(); });
+  image.prepend(svg('title', {}, t('Click to enlarge')));
   return el('div', { className: 'graph' }, image);
 }
 

@@ -182,6 +182,15 @@ export function activate(context: vscode.ExtensionContext) {
         await vscode.env.clipboard.writeText(String(m.text));
         vscode.window.showInformationMessage('Pix code copied. Paste it in your banking app.');
       }
+      if (m.type === 'fullscreen') {
+        // Zen Mode is VS Code's own full screen. Leaving first makes entering it safe to repeat.
+        await vscode.commands.executeCommand('workbench.action.exitZenMode');
+        if (m.on === true) {
+          await vscode.commands.executeCommand('workbench.action.toggleZenMode');
+          // Zen Mode centers the editor by default, which would narrow the diagrams. Leaving Zen Mode restores the layout.
+          if (vscode.workspace.getConfiguration('zenMode').get('centerLayout', true)) await vscode.commands.executeCommand('workbench.action.toggleCenteredLayout');
+        }
+      }
       const known = typeof m.path === 'string' && (snapshot?.files.some(f => f.path === m.path) || snapshot?.others.includes(m.path) || snapshot?.docs.some(d => d.path === m.path) || snapshot?.files.length && Object.values(snapshot.mentions).some(x => x.path === m.path));
       const uri = known ? fileUri(m.path) : undefined;
       try {
@@ -218,6 +227,6 @@ function html(webview: vscode.Webview, base: vscode.Uri, project: string) {
   const name = project.replace(/[&<>"]/g, '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource}; style-src ${webview.cspSource}; script-src ${webview.cspSource};">
-<link rel="stylesheet" href="${uri('main.css')}"></head><body data-project="${name}" data-pix="${uri('pix.png')}" data-lang="${vscode.env.language.replace(/[^\w-]/g, '')}"><div id="app"></div>
-${['i18n.js', 'common.js', 'structure.js', 'views.js', 'architecture.js', 'screens.js', 'main.js'].map(f => `<script src="${uri(f)}"></script>`).join('')}</body></html>`;
+<link rel="stylesheet" href="${uri('main.css')}"></head><body data-project="${name}" data-icons="${uri('icons')}" data-pix="${uri('pix.png')}" data-lang="${vscode.env.language.replace(/[^\w-]/g, '')}"><div id="app"></div>
+${['i18n.js', 'icons.js', 'common.js', 'structure.js', 'views.js', 'architecture.js', 'screens.js', 'main.js'].map(f => `<script src="${uri(f)}"></script>`).join('')}</body></html>`;
 }

@@ -2,3 +2,5 @@ node_modules/
 dist/
 test/analyzer.js
 *.vsix
+media/icons/
+media/icons.js

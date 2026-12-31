@@ -54,7 +54,7 @@ function structureView(snapshot, git, ui) {
     className: 'chiptoggle' + (ui.overlays.has(name) ? ' on' : ''), textContent: t(name), ariaPressed: String(ui.overlays.has(name)),
     onclick: () => { ui.overlays.has(name) ? ui.overlays.delete(name) : ui.overlays.add(name); save(); render(); },
   })));
-  return split([bar, chips, ui.mode === 'Map' ? mapView(root, git, ui, bar) : listView(root, git, ui, snapshot)], structurePanel(snapshot, git, ui));
+  return split([el('div', { className: 'controls' }, bar, chips), ui.mode === 'Map' ? mapView(root, git, ui, bar) : listView(root, git, ui, snapshot)], structurePanel(snapshot, git, ui));
 }
 
 const toggle = (ui, path) => { ui.picked = path; ui.folders.has(path) ? ui.folders.delete(path) : ui.folders.add(path); save(); render(); };
@@ -64,7 +64,7 @@ function listView(root, git, ui, snapshot) {
   const show = name => ui.overlays.has(name);
   const note = dir => {
     if (!show('Architecture')) return null;
-    if (dir.name === 'features') return tag(t('{0} modules', dir.dirs.size));
+    if (dir.name === 'features' && dir.dirs.size) return tag(t('{0} modules', dir.dirs.size));
     return null;
   };
   const box = el('div', { className: 'tree' });
@@ -74,7 +74,7 @@ function listView(root, git, ui, snapshot) {
       const open = isOpen(ui, dir);
       box.append(el('div', { className: 'line' },
         el('button', { className: 'row d' + Math.min(depth, 8), ariaExpanded: String(open), onclick: () => toggle(ui, dir.path) },
-          el('span', { textContent: (open ? '▾ ' : '▸ ') + dir.name + '/' }), grow(), note(dir), ...(show('Problems') ? counts(dir) : []), el('span', { className: 'muted count', textContent: String(dir.count) })),
+          el('span', { textContent: open ? '▾' : '▸' }), image(folderIcon(dir.name, open)), el('span', { textContent: dir.name + '/' }), grow(), note(dir), ...(show('Problems') ? counts(dir) : []), el('span', { className: 'muted count', textContent: String(dir.count) })),
         show('Documentation') && dir.doc && el('button', { className: 'docmark', textContent: 'DOC', title: dir.doc.summary || t('Documentation'), onclick: () => openDoc(dir.doc.path) })));
       if (open) draw(dir, depth + 1);
     }
@@ -94,7 +94,7 @@ function listView(root, git, ui, snapshot) {
 }
 
 function mapView(root, git, ui, bar) {
-  const W = 210, H = 24, GAPX = 46, GAPY = 8, LIMIT = 1200;
+  const W = 236, H = 32, GAPX = 46, GAPY = 8, LIMIT = 1200;
   const nodes = [], edges = [];
   let row = 0, deepest = 0, cut = false;
   const place = (item, depth, isDir) => {
@@ -125,31 +125,52 @@ function mapView(root, git, ui, bar) {
     const g = isDir ? { w: item.changed, s: item.staged } : git[item.path] || {};
     const issues = isDir ? [] : item.info ? item.info.issues : [];
     const level = isDir ? (item.violation ? 'violation' : item.suspect ? 'suspect' : '') : issues.some(i => i.level === 'violation') ? 'violation' : issues.length ? 'suspect' : '';
-    const [role, letter] = isDir ? ['folder', item.path && !isOpen(ui, item) ? '▸' : '▾'] : iconOf(item.path, item.info);
-    const marks = [!isDir && g.s && 'S:' + g.s, !isDir && g.w && g.w, level && '!'].filter(Boolean).join(' ');
     const label = isDir ? `${item.name} (${item.count})` : item.name;
     const doc = isDir && ui.overlays.has('Documentation') && item.doc;
+    const marks = [!isDir && g.s && 'S:' + g.s, !isDir && g.w && g.w, level && '!'].filter(Boolean).join(' ');
+    const open = isDir && (!item.path || isOpen(ui, item));
+    const role = isDir ? '' : springRole(item.info);
+    const start = x + (role ? 52 : 32);
+    // Room on the right for the arrow, the documentation mark and the Git and problem marks.
+    const right = (isDir ? 24 : 10) + (doc ? 34 : 0) + (marks ? marks.length * 7 + 6 : 0);
     const node = svg('g', { class: 'item ' + (isDir ? 'dir ' : '') + gitClass(g) + ' ' + level, tabindex: '0', role: 'treeitem', 'aria-label': label },
       svg('title', {}, isDir ? item.path || item.name : item.info ? issueTitle(item.info) : item.path),
-      svg('rect', { class: 'box', x, y, width: W, height: H, rx: 5 }),
-      svg('rect', { class: 'chip r-' + role, x: x + 4, y: y + 4, width: 18, height: 16, rx: 3 }),
-      svg('text', { class: 'letter', x: x + 13, y: y + 16 }, letter),
-      svg('text', { class: 'label', x: x + 28, y: y + 16 }, short(label, doc || marks ? 23 : 28)));
-    if (marks) node.append(svg('text', { class: 'mark ' + level, x: x + W - (doc ? 40 : 6), y: y + 16 }, marks));
+      svg('rect', { class: 'box', x, y, width: W, height: H, rx: 6 }),
+      svg('image', { href: isDir ? folderIcon(item.name, open) : fileIcon(item.path), x: x + 8, y: y + 7, width: 18, height: 18 }),
+      svg('text', { class: 'label', x: start, y: y + 20 }, short(label, Math.floor((x + W - right - start) / 6.8))));
+    if (role) node.append(svg('rect', { class: 'chip r-' + role, x: x + 30, y: y + 8, width: 18, height: 16, rx: 3 }), svg('text', { class: 'letter', x: x + 39, y: y + 20 }, ROLES[role]));
+    if (isDir) node.append(svg('text', { class: 'arrow', x: x + W - 14, y: y + 21 }, open ? '▾' : '▸'));
+    if (marks) node.append(svg('text', { class: 'mark ' + level, x: x + W - (isDir ? 26 : 8) - (doc ? 36 : 0), y: y + 20 }, marks));
     activate(node, () => { if (!isDir) { ui.picked = item.path; openFile(item.path, issues[0] && issues[0].line); render(); } else if (item.path) toggle(ui, item.path); });
     if (doc) {
       const mark = svg('g', { class: 'docchip', tabindex: '0', role: 'button', 'aria-label': t('Documentation: {0}', item.name) },
-        svg('title', {}, item.doc.summary || t('Documentation')), svg('rect', { x: x + W - 34, y: y + 4, width: 30, height: 16, rx: 3 }), svg('text', { x: x + W - 19, y: y + 16 }, 'DOC'));
+        svg('title', {}, item.doc.summary || t('Documentation')), svg('rect', { x: x + W - 58, y: y + 8, width: 30, height: 16, rx: 3 }), svg('text', { x: x + W - 43, y: y + 20 }, 'DOC'));
       node.append(activate(mark, () => openDoc(item.doc.path)));
     }
     image.append(node);
   }
-  const zoom = (factor) => { ui.zoom = Math.min(2, Math.max(0.3, ui.zoom * factor)); render(); };
+  // Zooming only resizes the drawing, keeping the point under the pointer in place.
+  const zoom = (factor, atX = canvas.clientWidth / 2, atY = canvas.clientHeight / 2) => {
+    const next = Math.min(2.5, Math.max(0.2, ui.zoom * factor)), k = next / ui.zoom;
+    const left = (canvas.scrollLeft + atX) * k - atX, up = (canvas.scrollTop + atY) * k - atY;
+    ui.zoom = next;
+    image.setAttribute('width', width * next);
+    image.setAttribute('height', height * next);
+    canvas.scrollLeft = left;
+    canvas.scrollTop = up;
+  };
   bar.append(el('button', { textContent: t('Expand all'), onclick: () => { allFolders(root).forEach(p => ui.folders.add(p)); save(); render(); } }),
     el('button', { textContent: t('Collapse all'), onclick: () => { ui.folders.clear(); save(); render(); } }),
     el('button', { textContent: '−', title: t('Zoom out'), ariaLabel: t('Zoom out'), onclick: () => zoom(0.8) }),
     el('button', { textContent: '+', title: t('Zoom in'), ariaLabel: t('Zoom in'), onclick: () => zoom(1.25) }));
   const canvas = el('div', { className: 'canvas' }, image);
+  // Ctrl (or Cmd) with the wheel, and trackpad pinch, zoom like a design canvas.
+  canvas.addEventListener('wheel', e => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const at = canvas.getBoundingClientRect();
+    zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.004), e.clientX - at.left, e.clientY - at.top);
+  }, { passive: false });
   canvas.addEventListener('scroll', () => { ui.scroll = [canvas.scrollLeft, canvas.scrollTop]; });
   let from;
   canvas.addEventListener('pointerdown', e => { if (!e.target.closest('.item')) { from = [e.clientX + canvas.scrollLeft, e.clientY + canvas.scrollTop]; canvas.setPointerCapture(e.pointerId); } });
@@ -160,6 +181,7 @@ function mapView(root, git, ui, bar) {
     if (!ui.scroll) ui.scroll = [0, Math.max(0, top.y * ui.zoom - canvas.clientHeight / 2)];
     canvas.scrollLeft = ui.scroll[0]; canvas.scrollTop = ui.scroll[1];
   });
-  return el('div', {}, el('p', { className: 'muted', textContent: t('Click a folder to open it, a file to edit it, and DOC to read the folder documentation. Drag to move.') }),
-    cut && el('p', { className: 'notice', textContent: t('Only the first {0} items are drawn. Close some folders to see the rest.', LIMIT) }), canvas);
+  return el('div', {},
+    cut && el('p', { className: 'notice', textContent: t('Only the first {0} items are drawn. Close some folders to see the rest.', LIMIT) }),
+    el('div', { className: 'holder' }, canvas, el('span', { className: 'hint muted', textContent: t('Click a folder to open it, a file to edit it, and DOC to read the folder documentation. Drag to move. Ctrl + scroll to zoom.') })));
 }

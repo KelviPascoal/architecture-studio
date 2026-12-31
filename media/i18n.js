@@ -1,7 +1,7 @@
 // English is the source text. Portuguese is used when VS Code itself is set to Portuguese.
 const PT = {
   'Architecture': 'Arquitetura', 'Structure': 'Estrutura', 'Dependency Graph': 'Grafo de dependências', 'Validation': 'Validação', 'Insights': 'Métricas', 'Report': 'Relatório', 'Guide': 'Guia', 'About': 'Sobre',
-  'Analyze Project': 'Analisar projeto', 'Cancel': 'Cancelar', 'Updating…': 'Atualizando…',
+  'Click to enlarge': 'Clique para ampliar', 'Full screen': 'Tela cheia', 'Exit full screen': 'Sair da tela cheia', 'Analyze Project': 'Analisar projeto', 'Cancel': 'Cancelar', 'Updating…': 'Atualizando…',
   '{0} files, {1} internal imports, {2} unresolved': '{0} arquivos, {1} imports internos, {2} não resolvidos',
   'Analyzing your project. You can keep using the editor.': 'Analisando seu projeto. Você pode continuar usando o editor.',
   'Finding files': 'Procurando arquivos', 'Reading files': 'Lendo arquivos', 'Finding services': 'Procurando serviços', 'Resolving dependencies': 'Resolvendo dependências',
@@ -13,7 +13,7 @@ const PT = {
   'repository uses service {0}': 'repository usa o service {0}', 'repository uses controller {0}': 'repository usa o controller {0}', 'entity uses service {0}': 'entidade usa o service {0}', 'entity uses repository {0}': 'entidade usa o repository {0}', 'entity uses controller {0}': 'entidade usa o controller {0}',
   'Documentation': 'Documentação', 'Documentation: {0}': 'Documentação: {0}', 'Edit': 'Editar', 'Close': 'Fechar',
   'List': 'Lista', 'Map': 'Mapa', 'Changes only': 'Só alterações', 'No changed files.': 'Nenhum arquivo alterado.', 'Expand all': 'Expandir tudo', 'Collapse all': 'Recolher tudo', 'Zoom in': 'Aproximar', 'Zoom out': 'Afastar',
-  'Click a folder to open it, a file to edit it, and DOC to read the folder documentation. Drag to move.': 'Clique em uma pasta para abrir, em um arquivo para editar e em DOC para ler a documentação da pasta. Arraste para mover.',
+  'Click a folder to open it, a file to edit it, and DOC to read the folder documentation. Drag to move. Ctrl + scroll to zoom.': 'Clique em uma pasta para abrir, em um arquivo para editar e em DOC para ler a documentação da pasta. Arraste para mover. Ctrl + scroll para aproximar ou afastar.',
   'Only the first {0} items are drawn. Close some folders to see the rest.': 'Só os primeiros {0} itens são desenhados. Feche algumas pastas para ver o resto.',
   'Architecture identified': 'Arquitetura identificada', 'confidence: {0}': 'confiança: {0}', 'high': 'alta', 'medium': 'média', 'low': 'baixa',
   'Monolith': 'Monólito', 'Modular monolith': 'Monólito modular', 'Microservices': 'Microsserviços', 'Multiple applications': 'Várias aplicações', 'Monorepo with several applications': 'Monorepo com várias aplicações', 'Single application': 'Aplicação única', 'Not identified': 'Não identificada',
@@ -52,7 +52,8 @@ const PT = {
   'Evidence in the repository': 'Evidências no repositório', 'Imports': 'Imports', 'Show files ({0})': 'Mostrar arquivos ({0})', 'Hide files': 'Esconder arquivos', 'To review': 'Para revisar', 'Service ': 'Serviço ',
   'Also between layers that are not neighbors: {0}': 'Também entre camadas não vizinhas: {0}', 'Not drawn (tests or tooling only): {0}': 'Fora do desenho (só testes ou ferramentas): {0}',
   'All folders and files. List is compact. Map draws them as a connected tree. A DOC mark opens the folder documentation. "Changes only" shows what you are about to commit.': 'Todas as pastas e arquivos. A Lista é compacta. O Mapa desenha uma árvore conectada. A marca DOC abre a documentação da pasta. "Só alterações" mostra o que você vai commitar.',
-  'Who imports whom, by module. Click a module to isolate it. Outlines show Git changes.': 'Quem importa quem, por módulo. Clique para isolar. Os contornos mostram alterações do Git.',
+  'Who imports whom, by module, in columns or in a free layout. Click a module to isolate it. Outlines show Git changes.': 'Quem importa quem, por módulo, em colunas ou em desenho livre. Clique para isolar. Os contornos mostram alterações do Git.',
+  'Columns': 'Colunas', 'Free layout': 'Desenho livre', 'Click a module to isolate its imports and see the counts. Test files are excluded.': 'Clique em um módulo para isolar os imports e ver as quantidades. Testes ficam de fora.',
   'Rule violations from ESLint, boundary imports, cycles and unresolved imports.': 'Violações das regras do ESLint, imports entre fronteiras, ciclos e imports não resolvidos.',
   'Counts from your files, Spring endpoints and external packages.': 'Contagens dos arquivos, endpoints Spring e pacotes externos.', 'The predominant architecture, patterns found and points to review. Export it as Markdown.': 'A arquitetura predominante, padrões encontrados e pontos para revisar. Exporte em Markdown.',
   'Git colors': 'Cores do Git', 'Green: changed, not staged. Blue: staged. N means new, M modified, D deleted.': 'Verde: alterado, fora do stage. Azul: staged. N é novo, M modificado, D apagado.',
