@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { Parser, Language, type Node } from 'web-tree-sitter';
 import type { Parsed } from './types';
+import { readAccess } from './javaaccess';
 
 export async function javaParser(wasmDir: string) {
   await Parser.init({ locateFile: (name: string) => path.join(wasmDir, name) });
@@ -19,7 +20,7 @@ function read(root: Node, text: string) {
   const rows = text.split('\n');
   const at = (n: Node) => ({ line: n.startPosition.row + 1, code: (rows[n.startPosition.row] ?? '').trim().slice(0, 200) });
   const imports: Parsed['imports'] = [], urls: Parsed['urls'] = [];
-  const java: NonNullable<Parsed['java']> = { pkg: '', name: '', kind: '', annotations: [], supertypes: [], types: [], injected: [], fieldInjection: 0, feign: [], endpoints: [], appLine: 0 };
+  const java: NonNullable<Parsed['java']> = { access: readAccess(root, text), pkg: '', name: '', kind: '', annotations: [], supertypes: [], types: [], injected: [], fieldInjection: 0, feign: [], endpoints: [], appLine: 0 };
   const types = new Set<string>();
 
   const named = (n: Node) => n.namedChildren.filter((c): c is Node => !!c);

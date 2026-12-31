@@ -2,7 +2,7 @@ src/**
 test/**
 node_modules/**
 tsconfig.json
-.gitignore
 docs/**
 copy-wasm.js
+.gitignore
 make-icons.js

@@ -61,7 +61,7 @@ export function connectionTo(from: string, scheme: string, host: string, unitNam
 export function classify(units: Unit[], connections: Connection[], featurePackages: boolean, modulith: boolean) {
   const apps = units.filter(u => u.app);
   const spring = apps.filter(u => u.kind === 'spring');
-  const between = connections.filter(c => c.toUnit && c.from !== c.to);
+  const between = connections.filter(c => c.toUnit && c.from !== c.to && !/library/.test(c.type));
   const reason = (key: string, ...args: (string | number)[]) => ({ key, args: args.map(String) });
   if (spring.length > 1) {
     return between.length
@@ -72,6 +72,8 @@ export function classify(units: Unit[], connections: Connection[], featurePackag
     const type = modulith || featurePackages ? 'Modular monolith' : 'Monolith';
     return { type, confidence: modulith || !featurePackages ? 'high' as const : 'medium' as const, reasons: [reason('One Spring Boot application'), reason(modulith ? 'Spring Modulith is declared' : featurePackages ? 'Packages are organized by feature' : 'Packages are organized by technical layer')] };
   }
+  const federated = connections.filter(c => c.type === 'module federation');
+  if (federated.length) return { type: 'Micro front-ends', confidence: 'high' as const, reasons: [reason('{0} applications found', apps.length), reason('{0} module federation links declared in configuration', federated.length)] };
   if (apps.length > 1) return { type: 'Monorepo with several applications', confidence: 'medium' as const, reasons: [reason('{0} applications found', apps.length)] };
   if (apps.length === 1 || units.length === 1) return { type: 'Single application', confidence: 'medium' as const, reasons: [reason('One application found')] };
   return { type: 'Not identified', confidence: 'low' as const, reasons: [reason('No build file or entry point found')] };

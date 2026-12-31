@@ -4,6 +4,10 @@ import * as ts from 'typescript';
 import type { Cache, Cycle, FileInfo, Parsed, Root, Snapshot, Unit } from './types';
 import { parseTs } from './tsparse';
 import { javaParser } from './javaparse';
+import { readTsAccess } from './tsaccess';
+import { buildAccess } from './access';
+import { workspaceLinks } from './workspace';
+import { readNodeAccess } from './nodeaccess';
 import { broken, readZones, type Zone } from './eslint';
 import { DOCUMENTATION, applicationName, classify, connectionTo, fromConfig, type ConfigFile } from './connections';
 
@@ -15,6 +19,10 @@ const ESLINT = /^(\.eslintrc(\.(js|cjs|json))?|eslint\.config\.(js|mjs|cjs|ts))$
 interface Entry { file: string; name: string; root: Root; }
 interface Found { others: string[]; sources: Entry[]; docs: Entry[]; configs: Entry[]; eslint: Entry[]; }
 
+function isWorktree(dir: string) {
+  try { return /[\\/]worktrees[\\/]/.test(fs.readFileSync(path.join(dir, '.git'), 'utf8')); } catch { return false; }
+}
+
 function walk(root: Root, dir: string, prefix: string, found: Found) {
   let entries: fs.Dirent[];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -24,6 +32,7 @@ function walk(root: Root, dir: string, prefix: string, found: Found) {
     if (e.isDirectory()) {
       // "build" and "out" are also legitimate Java package names.
       const inJava = /[\\/]src[\\/](main|test)[\\/]java([\\/]|$)/.test(dir);
+      if (isWorktree(file)) continue;
       if (!IGNORED.has(e.name) || (inJava && (e.name === 'build' || e.name === 'out'))) walk(root, file, prefix, found);
     } else if (e.isFile()) {
       if (SOURCE.test(e.name) && !e.name.endsWith('.d.ts')) found.sources.push(entry());
@@ -151,6 +160,11 @@ export async function analyze(roots: Root[] | string, options: Options): Promise
   const parsed = new Map<string, Parsed>();
   let parseJava: Awaited<ReturnType<typeof javaParser>> | undefined;
   let done = 0;
+  // Names of guards that a project declares for itself.
+  const guards: string[] = [];
+  for (const root of roots) {
+    try { guards.push(...(JSON.parse(fs.readFileSync(path.join(root.path, '.architecture-studio.json'), 'utf8')).guards ?? []).filter((g: unknown) => typeof g === 'string')); } catch { /* optional file */ }
+  }
   // A parser that fails to start must stop the analysis, not leave Java files empty.
   if (found.sources.some(e => e.file.endsWith('.java'))) parseJava = await javaParser(options.wasmDir);
   for (const e of found.sources) {
@@ -161,7 +175,7 @@ export async function analyze(roots: Root[] | string, options: Options): Promise
       if (!p || p.mtime !== stat.mtimeMs || p.size !== stat.size) {
         const text = stat.size > 2_000_000 ? '' : fs.readFileSync(e.file, 'utf8');
         const lines = text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0;
-        const body = e.file.endsWith('.java') ? parseJava!(text) : parseTs(text);
+        const body = e.file.endsWith('.java') ? parseJava!(text) : { ...parseTs(text), ts: readTsAccess(text, e.file, guards), node: readNodeAccess(text, e.file) };
         p = { mtime: stat.mtimeMs, size: stat.size, lines, ...body };
         cache.set(e.file, p);
       }
@@ -173,7 +187,8 @@ export async function analyze(roots: Root[] | string, options: Options): Promise
 
   const snapshot: Snapshot = {
     linkEvidence: {}, mentions: {}, remotes: [], scopes: [],
-    others: found.others, files: [], docs: [], imports: 0, unresolved: [], links: {}, suspectLinks: [], externals: [], cycles: [], units: [], connections: [], endpoints: [],
+    access: { shared: [], channels: [], pages: [], endpoints: [], calls: [], permissions: [], notes: [] },
+    federation: [], versions: [], others: found.others, files: [], docs: [], imports: 0, unresolved: [], links: {}, suspectLinks: [], externals: [], cycles: [], units: [], connections: [], endpoints: [],
     architecture: { type: 'Not identified', confidence: 'low', reasons: [] }, rules: 0,
     spring: { fieldInjection: 0, manyDependencies: [], controllerEntity: 0, modulith: false },
   };
@@ -415,9 +430,52 @@ export async function analyze(roots: Root[] | string, options: Options): Promise
   const javaModules = new Map<string, Set<string>>();
   for (const f of snapshot.files) if (f.lang === 'java' && !f.test && ['controller', 'service', 'repository'].includes(f.role)) add(javaModules, f.module, f.role);
   const featurePackages = [...javaModules.values()].filter(r => r.size >= 2).length >= 2;
-  snapshot.architecture = classify(snapshot.units, snapshot.connections, featurePackages, snapshot.spring.modulith);
 
   repositoryFacts(snapshot, roots, found.sources);
+
+  // 7. How the applications opened together connect to each other.
+  const links = workspaceLinks({
+    units: [...unitDirs].map(([dir, u]) => ({ ...u, dir: path.resolve(dir) })),
+    files: found.sources.map(e => ({ file: e.file, name: e.name, test: isTest(e.name), imports: parsed.get(e.file)?.imports ?? [] })),
+    configs,
+    roots: roots.map(r => ({ path: r.path, prefix: multi ? r.name + '/' : '' })),
+  });
+  snapshot.connections.push(...links.connections);
+  // A library is not an application, but it belongs on the map once something uses it.
+  const linked = new Set(links.connections.flatMap(c => [c.from, c.to]));
+  snapshot.units.push(...[...unitDirs.values()].filter(u => linked.has(u.id) && !snapshot.units.includes(u)));
+  snapshot.federation = links.federation;
+  snapshot.versions = links.versions;
+  // A remote whose repository is open is part of this workspace, not an external system.
+  const opened = new Set(links.federation.map(f => f.name));
+  snapshot.remotes = snapshot.remotes.filter(r => !opened.has(r.name));
+  snapshot.architecture = classify(snapshot.units, snapshot.connections, featurePackages, snapshot.spring.modulith);
+
+  // 8. Who can reach what.
+  options.progress?.('Reading access rules', 0, 0);
+  const next = new Set<string>();
+  for (const c of found.configs) {
+    if (path.basename(c.file) !== 'package.json') continue;
+    try { const json = JSON.parse(fs.readFileSync(c.file, 'utf8')); if (json.dependencies?.next || json.devDependencies?.next) next.add(unitDirs.get(path.dirname(c.file))?.id ?? ''); } catch { /* invalid package.json */ }
+  }
+  const byName = new Map(found.sources.map(e => [e.file, e]));
+  snapshot.access = buildAccess({
+    sources: found.sources.flatMap(e => {
+      const p = parsed.get(e.file), unit = unitOf(e.file);
+      return p ? [{ name: e.name, file: e.file, unit: unit?.id ?? '', dir: unit ? path.join(e.root.path, multi ? unit.path.replace(new RegExp('^' + e.root.name.replace(/[^\w-]/g, '.') + '/?'), '') : unit.path) : e.root.path, test: isTest(e.name), parsed: p }] : [];
+    }),
+    resolve: (from, spec) => {
+      const o = optionsFor(path.dirname(from), byName.get(from)!.root.path);
+      const hit = ts.resolveModuleName(spec, from, o, ts.sys).resolvedModule;
+      return hit && !hit.resolvedFileName.includes('/node_modules/') ? path.resolve(hit.resolvedFileName) : undefined;
+    },
+    configs, next, guards,
+    specs: found.others.filter(n => /(openapi|swagger|api)[\w.-]*\.(ya?ml|json)$/i.test(n) && !n.includes('/test/')).map(n => {
+      const root = multi ? roots.find(r => n.startsWith((r as Root).name + '/'))! : (roots as Root[])[0];
+      const file = path.join(root.path, multi ? n.slice(root.name.length + 1) : n);
+      return { unit: unitOf(file)?.id ?? '', path: n, file };
+    }),
+  });
 
   for (const e of found.docs) {
     let text = '';
