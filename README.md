@@ -1,42 +1,117 @@
 # Architecture Studio
 
-VS Code extension for visual analysis of project architecture.
+See your TypeScript or JavaScript project **by module** instead of by folder: which files belong together, what changed in Git, and which imports cross a boundary they probably should not.
 
-**Status: v0.3.0.** Tabs: Architecture, Structure, Dependency Graph, Validation, Insights, Report, Guide, About. Folder docs from `folder/folder.md`. The images in `docs/screens` are design mockups, not this version.
+![The module list in the side bar and the architecture map](docs/images/map.png)
 
-## How it works
-1. `src/extension.ts` opens the page and reads Git status from the built-in Git extension.
-2. `src/worker.ts` runs `src/analyzer.ts` off the extension host when you click Analyze Project.
-3. `src/analyzer.ts` reads TS/JS imports with the TypeScript compiler and groups files into modules.
-4. `media/main.js` and `media/views.js` draw the tabs; clicking a file opens it in the editor.
+## How to use
 
-## Build and install
-    npm install
-    npm test
-    npm run package
-    code --install-extension architecture-studio-0.3.0.vsix
+1. **Open your project folder** in VS Code (**File > Open Folder**).
+2. **Click the Architecture Studio icon** in the Activity Bar, on the left side of VS Code.
+3. **Click Analyze Project.** The module list fills the side bar and the map opens in a tab.
+4. **Click a module** to see its files, then **click a file** to open it.
 
-Then open a project and run **Architecture Studio: Open** from the Command Palette.
+![The Architecture Studio side bar before the first analysis](docs/images/start.png)
 
-## Not in v0.3
-Java, modal editor, incremental analysis,
-reading ESLint rules (so every import diagnostic is "suspect", not "violation").
+Run **Analyze Project** again after you add or move files, or change imports. Git colors update on their own.
+
+> **Tip:** drag the icon up or down in the Activity Bar to choose its position. If you do not see it, right-click the Activity Bar and check **Architecture Studio**.
+
+## Features
+
+### Modules in the side bar
+Every module with its number of files, suspect imports and Git changes. Expand a module to browse and open its files. The buttons at the top open the map, analyze again and show the guide.
+
+### Architecture map
+All modules side by side. The border and labels show where the work is happening:
+
+| You see | It means |
+| --- | --- |
+| Green, `changed` | Changed, not staged |
+| Blue, `staged` | Staged for the next commit |
+| `N`, `M`, `D` | New, modified, deleted |
+| Yellow, `suspect` | An import crosses a common boundary |
+
+### Import diagnostics
+A **suspect** label appears when one feature imports from another, a feature imports from `app` or `pages`, or shared code imports from a feature. Clicking the file opens it at that line.
+
+These are common conventions, not rules declared by your project. Treat them as something to check, not as errors.
+
+### More views of the same analysis
+
+| Tab | What it shows |
+| --- | --- |
+| **Structure** | The folder tree with diagnostics and Git colors. **Changes only** shows just what you changed |
+| **Dependency Graph** | Which modules import which. Click a module to isolate it and see the counts |
+| **Validation** | Boundary imports, import cycles and unresolved imports. Click an item to open the file |
+| **Insights** | Files per module, largest files and most imported files |
+| **Report** | The predominant architecture, patterns found and points to review. Exports to Markdown |
+
+![The dependency graph, with suspect imports in dashed amber](docs/images/graph.png)
+
+### Folder documentation
+Create a Markdown file with the same name as its folder, such as `src/features/cart/cart.md`, and analyze again. A **Documentation** link appears in the module on the map. Hover to read the summary, click to read everything.
+
+![Folder documentation opened from the map](docs/images/docs.png)
+
+## How modules are found
+
+| Path | Module |
+| --- | --- |
+| `src/features/cart/cart-store.ts` | `features/cart` |
+| `src/shared/http.ts` | `shared` |
+| `apps/web/src/features/cart/cart-store.ts` | `apps/web:features/cart` |
+
+Projects without a `features` folder also work: files are grouped by folder, with fewer diagnostics.
+
+## Commands
+
+Open the Command Palette (`Ctrl+Shift+P`, or `Cmd+Shift+P` on macOS) and type "Architecture Studio":
+
+| Command | What it does |
+| --- | --- |
+| `Architecture Studio: Analyze Project` | Analyzes the project and opens the map |
+| `Architecture Studio: Open Map` | Opens the map |
+| `Architecture Studio: How to Use` | Opens the built-in guide |
 
 ## Requirements
-- Show only what the code proves; never invent connections or components.
-- Views: Architecture, Structure, Dependency Graph, Validation, Insights, Report, About.
-- React/TypeScript and Java Spring Boot first, general support after.
-- Keep the diagnostics (for example, imports from another feature) in every view that shows code.
-- Git overlay: unstaged changes in green, staged in blue; new and modified are distinct.
-- Expand modules to files and open them in the VS Code editor (tab first, modal later).
-- Folder docs: `folder/folder.md`, summary on hover, full text on click.
-- All UI text in English. Dark and light themes.
-- Free, with optional donations (Pix and GitHub Sponsors).
-- Light on memory: analyze on demand, off the extension host, cancellable, incremental.
 
-Original V1 spec (Portuguese): `docs/spec-v1.pt-BR.md`. Later decisions above take precedence.
+- VS Code 1.85 or later.
+- A project with TypeScript or JavaScript files.
+- Git is optional, and only needed for the Git colors.
 
-Mockup icons: Material Icon Theme (MIT).
-License: MIT. Created by Kelvi Pascoal.
+## Current limits
 
-Contact: [GitHub](https://github.com/KelviPascoal) | [LinkedIn](https://www.linkedin.com/in/kelvi-pascoal-57a315215/)
+- TypeScript and JavaScript only. Java is not supported yet.
+- In a workspace with several folders, only the first one is analyzed.
+- ESLint rules are not read, so every import diagnostic is "suspect".
+- Patterns in the Report tab come from folder names and imports. They are hints, not a grade.
+
+## Troubleshooting
+
+- **No files found:** open the folder that contains your code.
+- **No Git colors:** check that the folder is a Git repository.
+- **Many unresolved imports:** check the path aliases in your `tsconfig.json`.
+
+## Privacy
+
+Your code is analyzed on your machine. This extension sends nothing anywhere.
+
+## Support and feedback
+
+Found a problem or have an idea? [Open an issue](https://github.com/KelviPascoal/architecture-studio/issues).
+
+Every feature is free. If you want to support the project, the **About** tab has a Pix QR code (Brazil).
+
+Created by Kelvi Pascoal: [GitHub](https://github.com/KelviPascoal) | [LinkedIn](https://www.linkedin.com/in/kelvi-pascoal-57a315215/)
+
+## Development
+
+    npm ci
+    npm test
+    npm run check
+    npm run package
+
+`src/extension.ts` has the VS Code integration, `src/analyzer.ts` reads the imports in a worker, and `media/main.js` and `media/views.js` draw the tabs. See also the [product requirements](docs/requirements.md).
+
+License: [MIT](LICENSE)

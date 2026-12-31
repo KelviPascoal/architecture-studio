@@ -109,6 +109,7 @@ function page(sections) {
 }
 
 const guide = () => page([
+  ['Start here', '1. Click the Architecture Studio icon in the Activity Bar, on the left side of VS Code.', '2. Click Analyze Project. The map opens here and the module list fills the side bar.', '3. Click a module to see its files, then click a file to open it.', 'Tip: drag the icon up or down in the Activity Bar to choose its position.'],
   ['What you can do', 'See your project by module instead of by folder, expand a module to its files, click a file to edit it, and review your Git changes before committing.'],
   ['Architecture tab', 'Click Analyze Project. Click a module to see its files. Click a file to open it in a VS Code tab, then come back to this tab. Run Analyze Project again after adding, moving or editing imports or documentation.'],
   ['Structure tab', 'The folder tree with diagnostics and Git colors. Turn on "Changes only" to review what you are about to commit.'],
@@ -126,12 +127,15 @@ const guide = () => page([
 
 const FEEDBACK_EMAIL = '';
 
+const PIX_CODE = '00020101021126580014br.gov.bcb.pix01368ae2df27-024e-44e5-8c23-bc5be46ec9ac5204000053039865802BR5918KELVI P DOS SANTOS6010VILA VELHA62070503***6304B334';
+
 const about = () => {
   const node = page([
     ['Architecture Studio', 'Version 0.3.0. Created by Kelvi Pascoal.'],
     ['Why I built this', 'I built Architecture Studio to help people stay in control of their projects and architecture. In the age of AI, that matters more than ever: we need to understand how a project is organized and what code is being generated.', 'I hope this plugin helps you.'],
     ['Feedback', 'Tell me what worked, what did not and what you miss.'],
-    ['Contribute', 'Every feature is free. Please consider contributing, with ideas, bug reports or code, to encourage new plugins and tools that help the community. Donation options are coming later.'],
+    ['Contribute', 'Every feature is free. Please consider contributing, with ideas, bug reports or code, to encourage new plugins and tools that help the community.'],
+    ['Support if you like', 'Donations are optional. Every feature stays available if you do not donate.', 'Pix (Brazil): scan the code in your banking app, or copy it, and choose any amount. Before paying, check that the recipient is KELVI P DOS SANTOS.'],
     ['License', 'MIT. Free to use, change and share, keeping the copyright notice. Provided without warranty.'],
     ['Privacy', 'Your code is analyzed on your machine. This extension sends nothing anywhere.'],
   ]);
@@ -139,11 +143,14 @@ const about = () => {
   node.children[2].append(el('p', {},
     el('a', { href: 'https://github.com/KelviPascoal', textContent: 'GitHub' }), ' | ',
     el('a', { href: 'https://www.linkedin.com/in/kelvi-pascoal-57a315215/', textContent: 'LinkedIn' })));
+  const copy = el('button', { textContent: 'Copy Pix code', onclick: () => api.postMessage({ type: 'copy', text: PIX_CODE }) });
+  node.children[4].append(el('img', { className: 'pix', src: document.body.dataset.pix, alt: 'Pix QR code' }), el('p', {}, copy));
   return node;
 };
 
 window.addEventListener('message', e => {
   if (e.data.type === 'state') { state = { ...state, ...e.data }; render(); }
+  if (e.data.type === 'view') { view = e.data.view; save(); render(); }
   if (e.data.type === 'doc') { doc = e.data; showDoc(); }
 });
 render();
