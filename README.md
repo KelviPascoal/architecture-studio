@@ -2,7 +2,25 @@
 
 VS Code extension for visual analysis of project architecture.
 
-**Status: design only. No extension code yet.** The images in `docs/screens` are mockups built from public sample projects.
+**Status: v0.1, first working version.** The images in `docs/screens` are design mockups, not this version.
+
+## How it works
+1. `src/extension.ts` opens the page and reads Git status from the built-in Git extension.
+2. `src/worker.ts` runs `src/analyzer.ts` off the extension host when you click Analyze Project.
+3. `src/analyzer.ts` reads TS/JS imports with the TypeScript compiler and groups files into modules.
+4. `media/main.js` draws modules and files; clicking a file opens it in the editor.
+
+## Build and install
+    npm install
+    npm test
+    npm run package
+    code --install-extension architecture-studio-0.1.0.vsix
+
+Then open a project and run **Architecture Studio: Open** from the Command Palette.
+
+## Not in v0.1
+Java, dependency graph, report, folder docs, About page, modal editor, incremental analysis,
+reading ESLint rules (so every import diagnostic is "suspect", not "violation").
 
 ## Requirements
 - Show only what the code proves; never invent connections or components.

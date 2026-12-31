@@ -1,0 +1,48 @@
+{
+  "name": "architecture-studio",
+  "displayName": "Architecture Studio",
+  "description": "See your project by architecture: modules, files, Git changes and import diagnostics.",
+  "version": "0.1.0",
+  "publisher": "kelvipascoal",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kelvipascoal/architecture-studio.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "extensionDependencies": [
+    "vscode.git"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "architectureStudio.open",
+        "title": "Open",
+        "category": "Architecture Studio"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts src/worker.ts --bundle --minify --platform=node --target=node18 --external:vscode --outdir=dist",
+    "check": "tsc --noEmit",
+    "test": "esbuild src/analyzer.ts --bundle --platform=node --outfile=test/analyzer.js && node test/run.js",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "bugs": {
+    "url": "https://github.com/kelvipascoal/architecture-studio/issues"
+  },
+  "homepage": "https://github.com/kelvipascoal/architecture-studio#readme",
+  "devDependencies": {
+    "@types/node": "^18.19.130",
+    "@types/vscode": "1.85",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}
