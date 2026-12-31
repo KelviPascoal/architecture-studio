@@ -6,3 +6,7 @@ button{font:inherit;color:var(--vscode-button-foreground);background:var(--vscod
 .row{display:flex;gap:8px;align-items:center;width:100%;background:none;color:inherit;text-align:left;padding:5px 10px}.row:hover{background:var(--vscode-list-hoverBackground)}.row:focus-visible{outline:1px solid var(--vscode-focusBorder)}
 .name{overflow-wrap:anywhere}.tag{font-size:11px;border:1px solid currentColor;border-radius:9px;padding:0 7px;white-space:nowrap}
 .suspect{color:var(--vscode-editorWarning-foreground,#d7a021)}.w-c{color:var(--vscode-gitDecoration-addedResourceForeground,#3fb950)}.s-c{color:var(--vscode-charts-blue,#4daafc)}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--vscode-panel-border)}.tab{background:none;color:inherit;border-radius:0;border-bottom:2px solid transparent}.tab.on{border-bottom-color:var(--vscode-focusBorder,#0078d4)}
+article{max-width:70ch;line-height:1.55}h2{font-size:14px;margin:22px 0 4px}article p{margin:4px 0}.notice{color:var(--vscode-editorWarning-foreground,#d7a021)}.doc{color:var(--vscode-textLink-foreground,#4daafc)}
+dialog{width:min(720px,90vw);max-height:80vh;color:inherit;background:var(--vscode-editor-background);border:1px solid var(--vscode-panel-border);border-radius:8px;line-height:1.55}dialog::backdrop{background:#0009}pre{white-space:pre-wrap}
+a{color:var(--vscode-textLink-foreground,#4daafc)}

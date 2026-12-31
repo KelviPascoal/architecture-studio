@@ -4,14 +4,16 @@ import * as ts from 'typescript';
 
 export interface Issue { level: 'violation' | 'suspect'; text: string; line: number; code: string; }
 export interface FileInfo { path: string; module: string; issues: Issue[]; }
-export interface Snapshot { files: FileInfo[]; imports: number; unresolved: number; links: Record<string, number>; }
+export interface Doc { folder: string; path: string; summary: string; }
+export interface Snapshot { docs: Doc[]; files: FileInfo[]; imports: number; unresolved: number; links: Record<string, number>; }
 
 const IGNORED = new Set(['node_modules', 'target', 'build', 'dist', '.git', 'coverage', 'out']);
 const SOURCE = /\.(tsx?|jsx?|mts|cts)$/;
 
-function walk(dir: string, out: string[]) {
+function walk(dir: string, out: string[], docs: string[]) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.isDirectory()) { if (!IGNORED.has(e.name)) walk(path.join(dir, e.name), out); }
+    if (e.isDirectory()) { if (!IGNORED.has(e.name)) walk(path.join(dir, e.name), out, docs); }
+    else if (e.isFile() && e.name === path.basename(dir) + '.md') docs.push(path.join(dir, e.name));
     else if (e.isFile() && SOURCE.test(e.name) && !e.name.endsWith('.d.ts')) out.push(path.join(dir, e.name));
   }
 }
@@ -46,7 +48,8 @@ function judge(source: string, target: string): string | undefined {
 
 export function analyze(root: string): Snapshot {
   const all: string[] = [];
-  walk(root, all);
+  const docFiles: string[] = [];
+  walk(root, all, docFiles);
   const configs = new Map<string, ts.CompilerOptions>();
 
   const readOptions = (file: string): ts.CompilerOptions => {
@@ -76,7 +79,7 @@ export function analyze(root: string): Snapshot {
   };
 
   const rel = (f: string) => path.relative(root, f).split(path.sep).join('/');
-  const snapshot: Snapshot = { files: [], imports: 0, unresolved: 0, links: {} };
+  const snapshot: Snapshot = { docs: [], files: [], imports: 0, unresolved: 0, links: {} };
   const caches = new Map<ts.CompilerOptions, ts.ModuleResolutionCache>();
 
   for (const file of all) {
@@ -112,6 +115,12 @@ export function analyze(root: string): Snapshot {
         info.issues.push({ level: 'suspect', text: why, line, code: text.split('\n')[line - 1].trim() });
       }
     }
+  }
+  for (const file of docFiles) {
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    const summary = text.split('\n').map(l => l.trim()).find(l => l && !/^(#|<!--|---|!\[)/.test(l)) ?? '';
+    snapshot.docs.push({ folder: rel(path.dirname(file)), path: rel(file), summary: summary.slice(0, 200) });
   }
   return snapshot;
 }

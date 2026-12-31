@@ -2,7 +2,7 @@
 
 VS Code extension for visual analysis of project architecture.
 
-**Status: v0.1, first working version.** The images in `docs/screens` are design mockups, not this version.
+**Status: v0.2.2.** Tabs: Architecture, Guide, About. Folder docs from `folder/folder.md`. The images in `docs/screens` are design mockups, not this version.
 
 ## How it works
 1. `src/extension.ts` opens the page and reads Git status from the built-in Git extension.
@@ -14,12 +14,12 @@ VS Code extension for visual analysis of project architecture.
     npm install
     npm test
     npm run package
-    code --install-extension architecture-studio-0.1.0.vsix
+    code --install-extension architecture-studio-0.2.2.vsix
 
 Then open a project and run **Architecture Studio: Open** from the Command Palette.
 
-## Not in v0.1
-Java, dependency graph, report, folder docs, About page, modal editor, incremental analysis,
+## Not in v0.2
+Java, dependency graph, report, modal editor, incremental analysis,
 reading ESLint rules (so every import diagnostic is "suspect", not "violation").
 
 ## Requirements
@@ -37,4 +37,6 @@ reading ESLint rules (so every import diagnostic is "suspect", not "violation").
 Original V1 spec (Portuguese): `docs/spec-v1.pt-BR.md`. Later decisions above take precedence.
 
 Mockup icons: Material Icon Theme (MIT).
-License: not decided yet.
+License: MIT. Created by Kelvi Pascoal.
+
+Contact: [GitHub](https://github.com/KelviPascoal) | [LinkedIn](https://www.linkedin.com/in/kelvi-pascoal-57a315215/)

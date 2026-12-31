@@ -65,6 +65,17 @@ export function activate(context: vscode.ExtensionContext) {
       if (m.type === 'ready') send();
       if (m.type === 'analyze') run();
       if (m.type === 'cancel') { stop(); send(); }
+      if (m.type === 'doc' || m.type === 'editDoc') {
+        const doc = snapshot?.docs.find(d => d.path === m.path);
+        if (!doc) return;
+        const uri = vscode.Uri.joinPath(root!, doc.path);
+        try {
+          if (m.type === 'editDoc') await vscode.window.showTextDocument(uri);
+          else panel?.webview.postMessage({ type: 'doc', path: doc.path, text: new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)) });
+        } catch {
+          vscode.window.showWarningMessage('Could not open ' + doc.path + '. Run Analyze Project again.');
+        }
+      }
       if (m.type === 'open' && snapshot?.files.some(f => f.path === m.path)) {
         const position = new vscode.Position(Math.max(0, (m.line ?? 1) - 1), 0);
         await vscode.window.showTextDocument(vscode.Uri.joinPath(root!, m.path), { selection: new vscode.Range(position, position), preview: true });

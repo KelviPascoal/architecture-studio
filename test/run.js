@@ -9,6 +9,8 @@ put('src/features/b/b.ts', 'export const b = 1;');
 put('src/shared/s.ts', "export * from '@/features/b/b';\nexport const s = 1;");
 put('src/features/b/b.test.ts', "import '@/features/a/a';");
 put('node_modules/react/index.js', '');
+put('src/features/b/b.md', '# B\n\nHandles b.\n');
+put('src/features/b/other.md', 'ignored');
 assert.strictEqual(require('./analyzer').moduleOf('apps/web/src/features/x/y.ts'), 'apps/web:features/x');
 const s = analyze(root);
 const get = f => s.files.find(x => x.path === f);
@@ -18,5 +20,6 @@ assert.strictEqual(get('src/shared/s.ts').issues[0].text, 'shared imports from b
 assert.strictEqual(get('src/features/b/b.test.ts').issues.length, 0, 'tests are not judged');
 assert.strictEqual(s.unresolved, 1, 'only the missing local file');
 assert.strictEqual(s.links['features/a>shared'], 1);
+assert.deepStrictEqual(s.docs, [{ folder: 'src/features/b', path: 'src/features/b/b.md', summary: 'Handles b.' }]);
 fs.rmSync(root, { recursive: true });
 console.log('analyzer tests passed');
