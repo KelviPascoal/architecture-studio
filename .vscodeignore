@@ -4,3 +4,4 @@ node_modules/**
 tsconfig.json
 .gitignore
 docs/**
+copy-wasm.js

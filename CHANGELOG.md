@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+- New architecture diagram, with the identified architecture, evidence and external systems.
+- New folder map in the Structure tab, as a list or a connected map.
+- Java and Spring Boot analysis: roles, endpoints, services and connections.
+- ESLint `import/no-restricted-paths` rules are read and shown as violations.
+- Findings appear in the VS Code Problems panel.
+- Workspaces with several folders are supported.
+- Redesigned Dependency Graph, Validation, Insights and Report tabs, with evidence beside each item.
+- Dark and light switch, and Portuguese when VS Code is in Portuguese.
+- Saved files are analyzed again automatically.
+
 ## 0.3.0
 
 - New icon in the Activity Bar, with the module list, Git changes and suspect imports.

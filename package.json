@@ -1,10 +1,9 @@
 {
   "name": "architecture-studio",
   "displayName": "Architecture Studio",
-  "description": "See your project by architecture: modules, files, Git changes and import diagnostics.",
-  "version": "0.3.0",
+  "description": "See your project by architecture: TypeScript and Java Spring Boot, folder map, documentation, Git changes and diagnostics.",
+  "version": "0.5.0",
   "publisher": "kelvipascoal",
-  "icon": "media/icon.png",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kelvipascoal/architecture-studio.git"
@@ -13,7 +12,8 @@
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Visualization"
+    "Visualization",
+    "Programming Languages"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [],
@@ -92,9 +92,9 @@
     }
   },
   "scripts": {
-    "build": "esbuild src/extension.ts src/worker.ts --bundle --minify --platform=node --target=node18 --external:vscode --outdir=dist",
+    "build": "node copy-wasm.js && esbuild src/extension.ts src/worker.ts --bundle --minify --platform=node --target=node18 --external:vscode --outdir=dist --alias:web-tree-sitter=./node_modules/web-tree-sitter/web-tree-sitter.cjs",
     "check": "tsc --noEmit",
-    "test": "esbuild src/analyzer.ts --bundle --platform=node --outfile=test/analyzer.js && node test/run.js",
+    "test": "npm run build && esbuild src/analyzer.ts --bundle --platform=node --outfile=test/analyzer.js --alias:web-tree-sitter=./node_modules/web-tree-sitter/web-tree-sitter.cjs && node test/run.js",
     "package": "npm run build && vsce package --no-dependencies"
   },
   "bugs": {
@@ -106,8 +106,13 @@
     "@types/vscode": "1.85",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
+    "tree-sitter-java": "^0.23.5",
     "typescript": "^5.9.3"
   },
   "license": "MIT",
-  "author": "Kelvi Pascoal"
+  "author": "Kelvi Pascoal",
+  "dependencies": {
+    "web-tree-sitter": "^0.27.3"
+  },
+  "icon": "media/icon.png"
 }
