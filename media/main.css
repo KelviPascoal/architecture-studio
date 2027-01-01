@@ -167,3 +167,5 @@ header .project{max-width:18ch;overflow:hidden;text-overflow:ellipsis;white-spac
 .servicemap .dot.library{fill:#a371f7}
 .servicemap path.link.call,.servicemap path.link.remote,.servicemap path.link.message{stroke:color-mix(in srgb,var(--blue) 85%,transparent)}.servicemap path.link.import,.servicemap path.link.library{stroke:color-mix(in srgb,#a371f7 62%,transparent);stroke-width:1.3}.servicemap path.link.library{stroke-dasharray:2 4}.servicemap path.link.import.hot,.servicemap path.link.library.hot{stroke:#a371f7;stroke-width:2}.servicemap .tip.lib{fill:#a371f7}
 .k-import{background:#a371f7;height:2px!important;width:16px!important}.k-library{border-top-color:#a371f7!important}
+.pix{display:block;width:220px;margin:10px 0;border-radius:6px}li{margin-left:20px}
+dialog header{margin:0;padding:0}

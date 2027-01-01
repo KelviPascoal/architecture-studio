@@ -2,7 +2,7 @@
   "name": "architecture-studio",
   "displayName": "Architecture Studio",
   "description": "See your project by architecture: TypeScript and Java Spring Boot, folder map, documentation, Git changes and diagnostics.",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "publisher": "kelvipascoal",
   "repository": {
     "type": "git",
@@ -24,10 +24,72 @@
     "commands": [
       {
         "command": "architectureStudio.open",
-        "title": "Open",
-        "category": "Architecture Studio"
+        "title": "Open Map",
+        "category": "Architecture Studio",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "architectureStudio.analyze",
+        "title": "Analyze Project",
+        "category": "Architecture Studio",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "architectureStudio.guide",
+        "title": "How to Use",
+        "category": "Architecture Studio",
+        "icon": "$(question)"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "architectureStudio",
+          "title": "Architecture Studio",
+          "icon": "media/sidebar.svg"
+        }
+      ]
+    },
+    "views": {
+      "architectureStudio": [
+        {
+          "id": "architectureStudio.modules",
+          "name": "Modules",
+          "icon": "media/sidebar.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "architectureStudio.modules",
+        "when": "workspaceFolderCount != 0",
+        "contents": "See your project by module, with Git changes and import diagnostics.\n[Analyze Project](command:architectureStudio.analyze)\n[How to Use](command:architectureStudio.guide)"
+      },
+      {
+        "view": "architectureStudio.modules",
+        "when": "workspaceFolderCount == 0",
+        "contents": "Open a project folder to start.\n[Open Folder](command:vscode.openFolder)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "architectureStudio.open",
+          "when": "view == architectureStudio.modules",
+          "group": "navigation@1"
+        },
+        {
+          "command": "architectureStudio.analyze",
+          "when": "view == architectureStudio.modules",
+          "group": "navigation@2"
+        },
+        {
+          "command": "architectureStudio.guide",
+          "when": "view == architectureStudio.modules",
+          "group": "navigation@3"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "node copy-wasm.js && node make-icons.js && esbuild src/extension.ts src/worker.ts --bundle --minify --platform=node --target=node18 --external:vscode --outdir=dist --alias:web-tree-sitter=./node_modules/web-tree-sitter/web-tree-sitter.cjs",

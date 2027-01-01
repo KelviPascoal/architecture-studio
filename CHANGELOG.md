@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.1
+
+- Restored the Activity Bar icon, the module list in the side bar, the Pix donation, the user documentation and the "How to Use" command, which 0.11.0 removed by mistake.
+
+## 0.11.0
+
+- Access tab: pages, endpoints, API calls and permissions.
+- Services tab: calls, topics, module federation and shared libraries between the projects opened together.
+- NestJS, Express, Fastify and Koa back-ends.
+
 ## 0.7.1
 
 - Icons for each type of folder and file, from Material Icon Theme.

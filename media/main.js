@@ -109,9 +109,10 @@ function page(sections) {
 
 function guide() {
   return page([
+    ['Start here', '1. Click the Architecture Studio icon in the Activity Bar, on the left side of VS Code.', '2. Click Analyze Project. The map opens here and the module list fills the side bar.', '3. Click a module to see its files, then click a file to open it.', 'Tip: drag the icon up or down in the Activity Bar to choose its position.'],
     ['Who can reach what', 'The Access tab lists pages, endpoints, API calls and permissions, with the line that proves each one. Not determined means no rule could be read, not that the route is open. If your guards have their own names, add .architecture-studio.json at the root with {"guards": ["MyGuard"]}.'],
-  ['Services', 'The Services tab draws who calls whom, topics and queues, and objects repeated across services. Click a box for its details.'],
-  ['What you can do', 'See your project by architecture, browse it as a list or a map, edit files, read folder documentation and review Git changes before committing. Works with TypeScript, JavaScript and Java with Spring Boot.'],
+    ['Services', 'The Services tab draws who calls whom, topics and queues, and objects repeated across services. Click a box for its details.'],
+    ['What you can do', 'See your project by architecture, browse it as a list or a map, edit files, read folder documentation and review Git changes before committing. Works with TypeScript, JavaScript and Java with Spring Boot.'],
     ['Architecture', 'The layers and feature modules drawn from your imports, with the number of imports between them and the external systems. Click a block to see its evidence, documentation and files.'],
     ['Structure', 'All folders and files. List is compact. Map draws them as a connected tree. A DOC mark opens the folder documentation. "Changes only" shows what you are about to commit.'],
     ['Dependency Graph', 'Who imports whom, by module, in columns or in a free layout. Click a module to isolate it. Outlines show Git changes.'],
@@ -128,18 +129,23 @@ function guide() {
   ]);
 }
 
+const PIX_CODE = '00020101021126580014br.gov.bcb.pix01368ae2df27-024e-44e5-8c23-bc5be46ec9ac5204000053039865802BR5918KELVI P DOS SANTOS6010VILA VELHA62070503***6304B334';
+
 function about() {
   const node = page([
     ['Architecture Studio', 'Created by Kelvi Pascoal.'],
     ['Why I built this', 'I built Architecture Studio to help people stay in control of their projects and architecture. In the age of AI, that matters more than ever: we need to understand how a project is organized and what code is being generated.', 'I hope this plugin helps you.'],
     ['Feedback', 'Tell me what worked, what did not and what you miss.'],
-    ['Contribute', 'Every feature is free. Please consider contributing, with ideas, bug reports or code, to encourage new plugins and tools that help the community. Donation options are coming later.'],
+    ['Contribute', 'Every feature is free. Please consider contributing, with ideas, bug reports or code, to encourage new plugins and tools that help the community.'],
+    ['Support if you like', 'Donations are optional. Every feature stays available if you do not donate.', 'Pix (Brazil): scan the code in your banking app, or copy it, and choose any amount. Before paying, check that the recipient is KELVI P DOS SANTOS.'],
     ['License', 'MIT. Free to use, change and share, keeping the copyright notice. Provided without warranty.'],
     ['Privacy', 'Your code is analyzed on your machine. This extension sends nothing anywhere.'],
   ]);
   node.children[2].append(el('p', {},
     el('a', { href: 'https://github.com/KelviPascoal', textContent: 'GitHub' }), ' | ',
     el('a', { href: 'https://www.linkedin.com/in/kelvi-pascoal-57a315215/', textContent: 'LinkedIn' })));
+  node.children[4].append(el('img', { className: 'pix', src: document.body.dataset.pix, alt: 'Pix QR code' }),
+    el('p', {}, el('button', { textContent: t('Copy Pix code'), onclick: () => api.postMessage({ type: 'copy', text: PIX_CODE }) })));
   return node;
 }
 
@@ -151,6 +157,7 @@ window.addEventListener('message', e => {
     if (!('snapshot' in e.data) && before.snapshot && before.busy && state.busy && JSON.stringify(before.git) === JSON.stringify(state.git)) return;
     render();
   }
+  if (e.data.type === 'view') { ui.view = e.data.view; save(); render(); }
   if (e.data.type === 'doc') { doc = e.data; showDoc(); }
 });
 render();
