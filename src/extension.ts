@@ -168,7 +168,7 @@ export function activate(context: vscode.ExtensionContext) {
       localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
     });
     panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'icon.png');
-    panel.webview.html = html(panel.webview, context.extensionUri, roots.map(r => r.name).join(', '));
+    panel.webview.html = html(panel.webview, context.extensionUri, roots.map(r => r.name).join(', '), context.globalState.get<string>('language', 'en'));
     panel.onDidChangeViewState(() => { if (panel?.visible && dirty) later(); });
     panel.webview.onDidReceiveMessage(async (m) => {
       if (m.type === 'ready') {
@@ -177,6 +177,7 @@ export function activate(context: vscode.ExtensionContext) {
         page = undefined;
       }
       if (m.type === 'analyze') run();
+      if (m.type === 'language' && /^(en|pt-BR|es)$/.test(m.value)) context.globalState.update('language', m.value);
       if (m.type === 'cancel') { stop(); dirty = false; send(false); refreshTree(); }
       if (m.type === 'copy') {
         await vscode.env.clipboard.writeText(String(m.text));
@@ -222,11 +223,11 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('architectureStudio.guide', () => showPage('Guide')));
 }
 
-function html(webview: vscode.Webview, base: vscode.Uri, project: string) {
+function html(webview: vscode.Webview, base: vscode.Uri, project: string, language: string) {
   const uri = (f: string) => webview.asWebviewUri(vscode.Uri.joinPath(base, 'media', f));
   const name = project.replace(/[&<>"]/g, '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource}; style-src ${webview.cspSource}; script-src ${webview.cspSource};">
-<link rel="stylesheet" href="${uri('main.css')}"></head><body data-project="${name}" data-icons="${uri('icons')}" data-pix="${uri('pix.png')}" data-lang="${vscode.env.language.replace(/[^\w-]/g, '')}"><div id="app"></div>
+<link rel="stylesheet" href="${uri('main.css')}"></head><body data-project="${name}" data-icons="${uri('icons')}" data-pix="${uri('pix.png')}" data-lang="${language.replace(/[^\w-]/g, '')}"><div id="app"></div>
 ${['i18n.js', 'icons.js', 'common.js', 'structure.js', 'views.js', 'architecture.js', 'screens.js', 'access.js', 'main.js'].map(f => `<script src="${uri(f)}"></script>`).join('')}</body></html>`;
 }

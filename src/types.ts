@@ -20,15 +20,19 @@ export interface Root { name: string; path: string; }
 export interface Ref { spec: string; line: number; code: string; typeOnly?: boolean; }
 export interface Literal { value: string; line: number; code: string; }
 export interface Parsed {
-  mtime: number; size: number; lines: number; imports: Ref[]; urls: Literal[]; envs: Literal[];
+  mtime: number; size: number; lines: number; imports: Ref[]; links?: Link[]; defines?: string[]; urls: Literal[]; envs: Literal[];
   ts?: TsAccess; node?: NodeAccess;
   java?: { access: JavaAccess; pkg: string; name: string; kind: string; annotations: string[]; supertypes: string[]; types: string[];
     injected: string[]; fieldInjection: number; feign: Literal[]; endpoints: { verb: string; route: string; handler: string; line: number }[]; appLine: number };
 }
+/** One import or re-export statement with the names it brings; '*' means all of them. */
+export interface Link { spec: string; names: string[] | '*'; reexport: boolean; }
 export type Cache = Map<string, Parsed>;
 
 export interface Note { name: string; args: string; line: number; code: string; }
-export interface JavaType { name: string; kind: string; line: number; annotations: Note[]; supertypes: string[]; constants: Record<string, string>; enums: { name: string; value?: string; line: number }[]; methods: { name: string; line: number; annotations: Note[] }[]; fields: string[]; }
+/** A header or cookie a method reads (in) or writes (out). */
+export interface Wire { in: 'header' | 'cookie'; name: string; out: boolean; }
+export interface JavaType { name: string; kind: string; line: number; typeParams?: string[]; superclass?: string; members?: { name: string; type: string; annotations: Note[] }[]; annotations: Note[]; supertypes: string[]; constants: Record<string, string>; enums: { name: string; value?: string; line: number }[]; methods: { name: string; line: number; annotations: Note[]; params?: { name: string; type: string; annotations: Note[] }[]; returns?: string; statuses?: string[]; wire?: Wire[] }[]; fields: string[]; }
 export interface JavaAccess {
   imports: Record<string, string>; types: JavaType[];
   rules: { patterns: string[]; verb?: string; verdict: string; args: string; line: number; order: number; type: string; code: string }[];
@@ -38,12 +42,12 @@ export interface JavaAccess {
   messages: { sends: boolean; channel: string; line: number; code: string }[];
 }
 export type Value = string;
-export interface Guard { name: string; perms: Value[]; public: boolean; line: number; code: string; root?: boolean; hook?: boolean; }
-export interface TsRoute { path: string; parent: number; guards: Guard[]; component?: string; lazy?: string; redirect?: boolean; line: number; code: string; }
+export interface Guard { context?: string; name: string; perms: Value[]; public: boolean; line: number; code: string; root?: boolean; hook?: boolean; wraps?: boolean; }
+export interface TsRoute { path: string; parent: number; guards: Guard[]; component?: string; lazy?: string; redirect?: boolean; module?: string; layout?: boolean; line: number; code: string; }
 export interface TsAccess {
   imports: Record<string, string>; constants: Record<string, string>; declared: { name: string; group: string; line: number; code: string }[];
-  routes: TsRoute[]; checks: { name: string; perms: Value[]; line: number; code: string }[]; calls: { verb: string; url: string; line: number; code: string }[];
-  guards: Guard[]; wrappers: Guard[]; handlers: { verb: string; line: number; code: string }[]; exportsDefault: boolean; server: boolean;
+  routes: TsRoute[]; checks: { name: string; perms: Value[]; line: number; code: string; context?: string }[]; calls: { verb: string; url: string; line: number; code: string; name?: string }[];
+  guards: Guard[]; wrappers: Guard[]; handlers: { verb: string; line: number; code: string }[]; exportsDefault: boolean; server: boolean; renders: string[];
 }
 
 export interface NodeMark { name: string; args: string[]; inner: string[]; line: number; code: string; }
@@ -58,9 +62,15 @@ export interface NodeAccess {
 export type Level = 'public' | 'authenticated' | 'restricted' | 'denied' | 'unknown';
 export interface Proof { label: string; path: string; line: number; code: string; }
 export interface Gate { access: Level; perms: string[]; proofs: Proof[]; notes: { key: string; args: string[] }[]; }
-export interface Route extends Gate { verb: string; route: string; name: string; path: string; line: number; unit: string; }
-export interface Call { verb: string; url: string; path: string; line: number; access: Level; perms: string[]; target?: string; host?: string; }
+export interface Action { name: string; kind: Permission['kind']; label: string; path: string; line: number; code: string; }
+export interface Field { name: string; type: string; required?: boolean; fields?: Field[]; }
+export interface DocParam extends Field { in: 'path' | 'query' | 'header' | 'cookie'; from?: string; }
+export interface Doc { params: DocParam[]; returns: DocParam[]; body?: Field; response?: Field; statuses: string[]; spec?: boolean; }
+export interface Route extends Gate { doc?: Doc; area?: string; roles?: string[]; actions?: Action[]; verb: string; route: string; name: string; path: string; line: number; unit: string; }
+export interface Call { doc?: Doc; name?: string; service?: string; area?: string; verb: string; url: string; path: string; line: number; access: Level; perms: string[]; target?: string; host?: string; }
 export interface Permission { name: string; kind: 'role' | 'authority' | 'scope' | 'permission'; front: number; back: number; uses: (Proof & { side: 'front' | 'back' })[]; }
 export interface Shared { name: string; places: { unit: string; path: string; line: number; fields: string[] }[]; differs: string[]; }
 export interface Channel { name: string; uses: { unit: string; sends: boolean; path: string; line: number; code: string }[]; }
-export interface Access { shared: Shared[]; channels: Channel[]; pages: Route[]; endpoints: Route[]; calls: Call[]; permissions: Permission[]; notes: { key: string; args: string[]; path: string; line: number }[]; }
+export interface EntityField { name: string; type: string; required?: boolean; note?: string; }
+export interface Entity { name: string; family: string; role: 'entity' | 'request' | 'response' | 'enum' | 'other'; unit: string; path: string; line: number; fields: EntityField[]; extends?: string; source: 'Java' | 'TypeScript' | 'Prisma' | 'OpenAPI'; usedBy: { verb: string; route: string; as: 'request' | 'response' }[]; }
+export interface Access { entities: Entity[]; shared: Shared[]; channels: Channel[]; pages: Route[]; endpoints: Route[]; calls: Call[]; permissions: Permission[]; notes: { key: string; args: string[]; path: string; line: number }[]; }

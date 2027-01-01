@@ -19,7 +19,7 @@ const stub = {
 };
 const load = Module._load; Module._load = (r, ...a) => r === 'vscode' ? stub : load(r, ...a);
 (async () => {
-  require('../dist/extension').activate({ subscriptions: [], extensionUri: Uri(path.join(__dirname, '..')) });
+  require('../dist/extension').activate({ subscriptions: [], globalState: { get: (_, fallback) => fallback, update: () => {} }, extensionUri: Uri(path.join(__dirname, '..')) });
   await commands['architectureStudio.open']();
   await onMessage({ type: 'analyze' });
   const start = Date.now();

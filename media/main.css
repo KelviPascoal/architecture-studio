@@ -169,3 +169,24 @@ header .project{max-width:18ch;overflow:hidden;text-overflow:ellipsis;white-spac
 .k-import{background:#a371f7;height:2px!important;width:16px!important}.k-library{border-top-color:#a371f7!important}
 .pix{display:block;width:220px;margin:10px 0;border-radius:6px}li{margin-left:20px}
 dialog header{margin:0;padding:0}
+.perm.need{border-color:#d29922;color:var(--vscode-foreground)}.perm.role{border-style:dashed}.inside{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 16px 10px}.inside small{opacity:.65;font-size:11px}.action{display:inline-flex;gap:6px;align-items:center;background:color-mix(in srgb,var(--vscode-foreground) 6%,transparent);border:0;border-radius:8px;padding:2px 8px 2px 2px;color:inherit;font-size:11px;cursor:pointer}.action .perm{text-transform:none}.lang{background:transparent;color:inherit;border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit}.lang option{background:var(--vscode-dropdown-background,#222);color:var(--vscode-dropdown-foreground,#ddd)}
+.line.api{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px}.line.api .route{overflow-wrap:anywhere}
+
+.line.api .chevron{opacity:.5}.entry.open>.line.api .chevron{transform:rotate(90deg)}
+.doc{display:flex;flex-direction:column;gap:12px;width:100%}.docsides{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start}
+.docsides>div{display:flex;flex-direction:column;gap:12px;min-width:0}
+.docblock{border:1px solid var(--vscode-panel-border,#8884);border-radius:10px;padding:10px 12px}
+.docblock h4{margin:0 0 8px;font-size:12px}.docblock h5{margin:10px 0 4px;font-size:11px;opacity:.65}
+.field{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding-block:3px;font-size:12px;box-sizing:border-box}
+.field code{font-weight:600;overflow-wrap:anywhere}.field .type{color:var(--blue);font-family:var(--vscode-editor-font-family,monospace);font-size:11px;overflow-wrap:anywhere}
+.field .whole{font-size:12px;font-weight:600}.field .req{font-size:10px;color:var(--vscode-editorWarning-foreground,#d7ba7d)}
+.status{font-size:11px;font-weight:700;padding:1px 7px;border-radius:5px;background:color-mix(in srgb,currentColor 12%,transparent)}
+.status.s2{color:#3fa45b}.status.s3{color:var(--blue)}.status.s4,.status.s5{color:#e05d5d}
+
+.entities{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-items:start}
+.entity{min-width:0}.entityhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}.entityhead small{opacity:.55}
+.usedby{margin-top:8px;border-top:1px solid var(--vscode-panel-border,#8884);padding-top:6px}
+.role{font-size:10px;font-weight:700;padding:1px 7px;border-radius:5px;background:color-mix(in srgb,currentColor 12%,transparent);display:inline-flex;gap:5px}
+.r-entity{color:#3fa45b}.r-request{color:var(--blue)}.r-response{color:#b58cf0}.r-enum{color:#d7a13b}
+.line.api>.link,.entityhead>.link{order:9;flex-basis:100%;text-align:left;font-size:11px;overflow-wrap:anywhere}.line.api>.chevron{order:1}
+.entity .field button.ghost{padding:2px 8px;font-size:11px}

@@ -47,9 +47,14 @@ export function readAccess(root: Node, text: string): JavaAccess {
     if (TYPES.has(n.type)) {
       const supertypes = named(n).filter(c => ['superclass', 'super_interfaces', 'extends_interfaces'].includes(c.type))
         .flatMap(c => c.text.replace(/<[^<>]*(<[^<>]*>)?[^<>]*>/g, '').match(/[A-Z]\w*/g) ?? []);
-      type = { name: n.childForFieldName('name')?.text ?? '', kind: n.type.split('_')[0], line: line(n), annotations: annotationsOf(n).map(note), supertypes, constants: {}, enums: [], methods: [], fields: [] };
+      type = { name: n.childForFieldName('name')?.text ?? '', kind: n.type.split('_')[0], line: line(n), annotations: annotationsOf(n).map(note), supertypes, constants: {}, enums: [], methods: [], fields: [], members: [],
+        superclass: named(n).find(c => c.type === 'superclass')?.text.replace(/^extends\s+/, ''),
+        typeParams: n.childForFieldName('type_parameters') ? named(n.childForFieldName('type_parameters')!).map(p => p.text.split(' ')[0]) : [] };
       // A record declares its fields in the header.
-      for (const p of n.childForFieldName('parameters') ? named(n.childForFieldName('parameters')!) : []) type.fields.push(`${p.childForFieldName('type')?.text} ${p.childForFieldName('name')?.text}`);
+      for (const p of n.childForFieldName('parameters') ? named(n.childForFieldName('parameters')!) : []) {
+        type.fields.push(`${p.childForFieldName('type')?.text} ${p.childForFieldName('name')?.text}`);
+        type.members!.push({ name: p.childForFieldName('name')?.text ?? '', type: p.childForFieldName('type')?.text ?? '', annotations: annotationsOf(p).map(note) });
+      }
       out.types.push(type);
     } else if (type && n.type === 'enum_constant') {
       const value = n.childForFieldName('arguments')?.text.match(/"([^"]*)"/)?.[1];
@@ -57,7 +62,10 @@ export function readAccess(root: Node, text: string): JavaAccess {
     } else if (type && (n.type === 'field_declaration' || n.type === 'constant_declaration')) {
       const isStatic = named(n).some(c => c.type === 'modifiers' && /\bstatic\b/.test(c.text)) || n.type === 'constant_declaration';
       for (const d of named(n).filter(c => c.type === 'variable_declarator')) {
-        if (!isStatic) type.fields.push(`${n.childForFieldName('type')?.text} ${d.childForFieldName('name')?.text}`);
+        if (!isStatic) {
+          type.fields.push(`${n.childForFieldName('type')?.text} ${d.childForFieldName('name')?.text}`);
+          type.members!.push({ name: d.childForFieldName('name')?.text ?? '', type: n.childForFieldName('type')?.text ?? '', annotations: annotationsOf(n).map(note) });
+        }
         const value = d.childForFieldName('value'), name = d.childForFieldName('name')?.text ?? '';
         if (value && /^(String\b)/.test(n.childForFieldName('type')?.text ?? '') && /"|^[\w.]+(\s*\+|$)/.test(value.text)) type.constants[name] = value.text;
       }
@@ -69,8 +77,17 @@ export function readAccess(root: Node, text: string): JavaAccess {
       }
       const mapping = annotations.find(a => VERBS[a.name] || JAXRS.has(a.name));
       const name = n.childForFieldName('name')?.text ?? '';
-      if (annotations.length || mapping) type.methods.push({ name, line: line(n), annotations });
-      else type.methods.push({ name, line: line(n), annotations: [] });
+      const formal = n.childForFieldName('parameters');
+      const params = formal ? named(formal).filter(p => p.type === 'formal_parameter').map(p => ({ name: p.childForFieldName('name')?.text ?? '', type: p.childForFieldName('type')?.text ?? '', annotations: annotationsOf(p).map(note) })) : [];
+      // Statuses the body answers or throws.
+      const statuses = [...(n.childForFieldName('body')?.text.matchAll(/HttpStatus\.([A-Z_]+)|ResponseEntity\s*\.\s*(ok|created|accepted|noContent|notFound|badRequest|unprocessableEntity)\b/g) ?? [])].map(m => m[1] ?? m[2]);
+      const body = n.childForFieldName('body')?.text ?? '';
+      const wire = [
+        ...[...body.matchAll(/\bgetHeader\(\s*"([\w-]+)"/g)].map(m => ({ in: 'header' as const, name: m[1], out: false })),
+        ...[...body.matchAll(/\.(?:header|addHeader|setHeader)\(\s*"([\w-]+)"|[Hh]eaders\.(?:add|set)\(\s*"([\w-]+)"/g)].map(m => ({ in: 'header' as const, name: m[1] ?? m[2], out: true })),
+        ...[...body.matchAll(/(?:new Cookie|ResponseCookie\s*\.\s*from)\(\s*"([\w.-]+)"/g)].map(m => ({ in: 'cookie' as const, name: m[1], out: true })),
+      ];
+      type.methods.push({ name, line: line(n), annotations, params, wire, returns: n.childForFieldName('type')?.text, statuses });
     } else if (n.type === 'method_invocation') {
       const method = n.childForFieldName('name')?.text ?? '', args = n.childForFieldName('arguments');
       const inner = args?.text.replace(/^\(|\)$/g, '') ?? '';

@@ -2,7 +2,7 @@
   "name": "architecture-studio",
   "displayName": "Architecture Studio",
   "description": "See your project by architecture: TypeScript and Java Spring Boot, folder map, documentation, Git changes and diagnostics.",
-  "version": "0.11.1",
+  "version": "0.16.0",
   "publisher": "kelvipascoal",
   "repository": {
     "type": "git",
@@ -113,7 +113,8 @@
   "license": "MIT",
   "author": "Kelvi Pascoal",
   "dependencies": {
-    "web-tree-sitter": "^0.27.3"
+    "web-tree-sitter": "^0.27.3",
+    "yaml": "^2.9.1"
   },
   "icon": "media/icon.png"
 }

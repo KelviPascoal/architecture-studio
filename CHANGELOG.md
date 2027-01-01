@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.16.0
+
+- New Entities tab: the back-end types grouped by family, with fields, relations and the routes that use them. Java, TypeScript, Prisma, Mongoose, zod and OpenAPI are read.
+
+## 0.15.0
+
+- Every endpoint and API call now opens a request and response page: parameters, headers, cookies, body, response, statuses and who can call it. Nothing is sent.
+- Spring, NestJS, Express, Fastify, Koa, Next.js and front-end clients are read. OpenAPI files complete what the code does not say.
+- The Markdown export includes these details.
+
+## 0.14.0
+
+- New APIs tab: the APIs the project calls and the ones it exposes, grouped by feature or module, with Markdown export.
+- Calls made through the project's own helpers, such as createApiRequest(url, 'get'), are now found.
+
+## 0.13.0
+
+- The Access tab reads React Router framework mode (routes.ts with route, index, layout and prefix), used by Vite micro front-ends.
+- Guards placed around the children of a layout component now apply to every page inside it.
+- Each page names the roles and permissions it requires, and the actions inside it that need a permission.
+- English by default, with Portuguese and Spanish selectable in the header.
+
 ## 0.11.1
 
 - Restored the Activity Bar icon, the module list in the side bar, the Pix donation, the user documentation and the "How to Use" command, which 0.11.0 removed by mistake.

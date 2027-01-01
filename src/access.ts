@@ -5,7 +5,9 @@ import * as path from 'path';
 import { splitArgs } from './javaaccess';
 import { DECLARES } from './tsaccess';
 import { buildNode } from './nodeaccess';
-import type { NodeAccess, Access, Call, Channel, Shared, Gate, Guard, JavaType, Level, Note, Parsed, Permission, Proof, Route, TsAccess } from './types';
+import { documentApis } from './docs';
+import { buildEntities } from './entities';
+import type { NodeAccess, Doc, DocParam, Field, Action, Access, Call, Channel, Shared, Gate, Guard, JavaType, Level, Note, Parsed, Permission, Proof, Route, TsAccess } from './types';
 
 export interface Source { name: string; file: string; unit: string; dir: string; test: boolean; parsed: Parsed; }
 export interface Input {
@@ -25,7 +27,7 @@ const joinPath = (a: string, b: string) => ('/' + a + '/' + b).replace(/\/+/g, '
 const KEY = /(role|permission|authorit|scope)s?(name|constant)?s?$/i;
 
 export function buildAccess(input: Input): Access {
-  const access: Access = { shared: [], channels: [], pages: [], endpoints: [], calls: [], permissions: [], notes: [] };
+  const access: Access = { entities: [], shared: [], channels: [], pages: [], endpoints: [], calls: [], permissions: [], notes: [] };
   const found = new Map<string, Permission>();
   const use = (p: Perm, side: 'front' | 'back', proof: Proof, declared = false) => {
     if (!p.name || p.name.length > 80) return;
@@ -39,7 +41,8 @@ export function buildAccess(input: Input): Access {
     if (!declared) entry[side]++;
   };
   const live = input.sources.filter(s => !s.test);
-  java(input, live, access, use);
+  const javaDocs = new Map<Route, Doc>();
+  java(input, live, access, use, javaDocs);
   front(input, live, access, use);
   const node = live.flatMap(s => s.parsed.node ? [{ file: s.file, name: s.name, unit: s.unit, dir: path.basename(s.dir), facts: s.parsed.node }] : []);
   buildNode(node, input.resolve, input.guards, access, (name, proof) => { const p = clean(name); use({ name: p.name, kind: p.kind === 'scope' || /scope/i.test(proof.label) ? 'scope' : /permission|polic|abilit/i.test(proof.label) || name.includes(':') ? 'permission' : 'role' }, 'back', proof); });
@@ -48,10 +51,38 @@ export function buildAccess(input: Input): Access {
   access.calls = access.calls.filter(c => !registered.has(c.path + ':' + c.line));
   objects(live, access, node);
   match(access);
+  for (const e of access.endpoints) e.area = areaOf(e.path);
+  documentApis(access, input, javaDocs);
+  access.entities = buildEntities(access, input);
   access.permissions = [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
   for (const list of [access.pages, access.endpoints]) list.sort((a, b) => a.route.localeCompare(b.route) || a.verb.localeCompare(b.verb));
   access.calls.sort((a, b) => a.url.localeCompare(b.url));
   return access;
+}
+
+/** canCreateCompanyUser reads as "Create company user". */
+const words = (name: string) => {
+  const text = name.replace(/^(can|has|is|should|show|allow(ed)?(To)?)(?=[A-Z_])/, '').replace(/(Permission|Access|Allowed)s?$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+const LAYER = /^(src|main|java|kotlin|app|apps|packages|api|apis|service|services|controller|controllers|route|routes|router|routers|web|rest|http|resource|resources|handler|handlers|endpoint|endpoints|presentation|infrastructure|adapter|adapters|in|out)$/i;
+/** Where a call or an endpoint belongs: its feature or module, shared code, or its own folder or file. */
+export function areaOf(file: string): string {
+  const parts = file.split('/');
+  const name = parts.pop()!.replace(/\.\w+$/, '');
+  // Whichever comes first decides: shared/features/chat is shared, features/kanban/shared is the feature.
+  const at = parts.findIndex(p => /^(features?|modules?|domains?|shared|common|core|lib|libs)$/i.test(p));
+  if (at >= 0) {
+    const inner = parts.slice(at + 1).filter(p => !LAYER.test(p) && !/^(features?|modules?|domains?)$/i.test(p))[0];
+    if (/^(features?|modules?|domains?)$/i.test(parts[at])) { if (inner) return 'feature:' + inner; }
+    else return 'shared:' + (inner ?? '');
+  }
+  // A controller or route file names the resource: UserController.java, orders.routes.ts.
+  const resource = name.replace(/V\d+$/, '').replace(/(Rest)?(Controller|Resource|Api|Router|Routes|Handler)$/, '').replace(/[.-](controller|routes?|router|handler|api)$/i, '');
+  if (resource && resource !== name && !/^(index|main)$/i.test(resource)) return 'module:' + resource;
+  const folder = [...parts].reverse().find(p => !LAYER.test(p) && !/^v\d+$/i.test(p));
+  return 'module:' + (folder ?? resource);
 }
 
 type Use = (p: Perm, side: 'front' | 'back', proof: Proof, declared?: boolean) => void;
@@ -60,7 +91,7 @@ type Use = (p: Perm, side: 'front' | 'back', proof: Proof, declared?: boolean) =
 
 interface Declared { type: JavaType; source: Source; }
 
-function java(input: Input, live: Source[], access: Access, use: Use) {
+function java(input: Input, live: Source[], access: Access, use: Use, docs: Map<Route, Doc>) {
   const types = new Map<string, Declared>();
   const files = live.filter(s => s.parsed.java?.access);
   for (const source of files) for (const type of source.parsed.java!.access.types) types.set(type.name, { type, source });
@@ -307,6 +338,79 @@ function java(input: Input, live: Source[], access: Access, use: Use) {
     }
   }
 
+  /** The fields of a Java type, as they travel in JSON. */
+  const shape = (written: string, env = new Map<string, Field>(), depth = 0, seen = new Set<string>()): Field | undefined => {
+    const text = written.replace(/@\w+(\([^)]*\))?\s*/g, '').replace(/^\?\s*(extends|super)\s+/, '').trim();
+    if (!text || text === 'void' || text === 'Void') return;
+    if (text.endsWith('[]')) { const item = shape(text.slice(0, -2), env, depth, seen); return { name: '', type: (item?.type ?? 'unknown') + '[]', fields: item?.fields }; }
+    const m = text.match(/^([\w.]+)\s*(?:<([\s\S]*)>)?$/);
+    if (!m) return { name: '', type: text };
+    const name = m[1].split('.').pop()!, args: string[] = [];
+    let level = 0, last = 0;
+    const inner = m[2] ?? '';
+    for (let i = 0; i <= inner.length; i++) {
+      if (inner[i] === '<') level++; else if (inner[i] === '>') level--;
+      else if ((i === inner.length || inner[i] === ',') && !level) { if (inner.slice(last, i).trim()) args.push(inner.slice(last, i).trim()); last = i + 1; }
+    }
+    if (env.has(name)) return env.get(name);
+    if (/^(ResponseEntity|HttpEntity|Optional|Mono|CompletableFuture|Callable|DeferredResult|EntityModel)$/.test(name)) return args[0] ? shape(args[0], env, depth, seen) : undefined;
+    if (/^(List|Set|Collection|Iterable|Flux|ArrayList|Stream)$/.test(name)) { const item = args[0] ? shape(args[0], env, depth, seen) : undefined; return { name: '', type: (item?.type ?? 'unknown') + '[]', fields: item?.fields }; }
+    const generics = args.map(a => shape(a, env, depth, seen));
+    const label = name + (generics.length ? '<' + generics.map(g => g?.type ?? '?').join(', ') + '>' : '');
+    if (/^(Page|Slice)$/.test(name) && !types.has(name)) return { name: '', type: label, fields: [{ name: 'content', type: (generics[0]?.type ?? 'unknown') + '[]', fields: generics[0]?.fields }, { name: 'totalElements', type: 'long' }, { name: 'totalPages', type: 'int' }, { name: 'number', type: 'int' }, { name: 'size', type: 'int' }] };
+    const found = types.get(name)?.type;
+    if (!found || /^(String|Integer|Long|Boolean|Double|BigDecimal|Object|Map|UUID)$/.test(name)) return { name: '', type: label };
+    if (found.kind === 'enum') return { name: '', type: found.enums.map(e => e.value ?? e.name).slice(0, 12).join(' | ') };
+    if (depth >= 3 || seen.has(label)) return { name: '', type: label };
+    const next = new Set([...seen, label]), params = new Map<string, Field>();
+    found.typeParams?.forEach((p, i) => { if (generics[i]) params.set(p, generics[i]!); });
+    const inherited = found.superclass ? shape(found.superclass, params, depth, next)?.fields ?? [] : [];
+    const own = (found.members ?? []).filter(f => !f.annotations.some(a => a.name === 'JsonIgnore') && f.name !== 'serialVersionUID').slice(0, 60).map(f => {
+      const value = shape(f.type, params, depth + 1, next);
+      const renamed = f.annotations.find(a => a.name === 'JsonProperty')?.args.match(/"([^"]+)"/)?.[1];
+      return { name: renamed ?? f.name, type: value?.type ?? 'unknown', fields: value?.fields, required: f.annotations.some(a => /^(NotNull|NotBlank|NotEmpty)$/.test(a.name)) || /^(int|long|boolean|double|float)$/.test(f.type) };
+    });
+    return { name: '', type: label, fields: [...inherited, ...own] };
+  };
+  type Method = JavaType['methods'][number];
+  /** What one controller method receives and answers. Annotations may sit on the interface it implements. */
+  const describe = (method: Method, twins: Method[], route: string, verb: string): Doc => {
+    const doc: Doc = { params: [], returns: [], statuses: [] };
+    for (const m of route.matchAll(/\{(\w+)\}/g)) doc.params.push({ name: m[1], in: 'path', type: 'string', required: true });
+    (method.params ?? []).forEach((p, i) => {
+      const notes = [...p.annotations, ...twins.flatMap(t => t.params?.[i]?.annotations ?? [])];
+      const has = (n: string) => notes.find(a => a.name === n);
+      const value = shape(p.type);
+      const optional = (a: Note) => /required\s*=\s*false|defaultValue/.test(a.args) || /^Optional</.test(p.type);
+      const called = (a: Note) => a.args.match(/^"([^"]+)"|(?:value|name)\s*=\s*"([^"]+)"/)?.slice(1).find(Boolean) ?? p.name;
+      const put = (param: DocParam) => { const same = doc.params.find(x => x.in === param.in && x.name === param.name); if (same) Object.assign(same, param); else doc.params.push(param); };
+      const path = has('PathVariable') ?? has('PathParam'), query = has('RequestParam') ?? has('QueryParam'), header = has('RequestHeader') ?? has('HeaderParam'), cookie = has('CookieValue');
+      const single = (a: Note, place: DocParam['in']) => put({ name: called(a), in: place, type: value?.type ?? p.type, required: place === 'path' || !optional(a) });
+      if (path) single(path, 'path');
+      else if (query && /MultipartFile/.test(p.type)) doc.body = { name: '', type: 'FormData', fields: [...(doc.body?.fields ?? []), { name: called(query), type: 'file', required: !optional(query) }] };
+      else if (query) single(query, 'query');
+      else if (header) single(header, 'header');
+      else if (cookie) single(cookie, 'cookie');
+      else if (has('RequestBody')) doc.body = value ?? { name: '', type: p.type };
+      else if (/^Pageable$/.test(p.type)) for (const [name, type] of [['page', 'int'], ['size', 'int'], ['sort', 'string']]) put({ name, in: 'query', type });
+      else if (has('ModelAttribute')) for (const f of value?.fields ?? []) put({ ...f, in: 'query' });
+    });
+    for (const w of method.wire ?? []) (w.out ? doc.returns : doc.params).push({ name: w.name, in: w.in, type: 'string' });
+    for (const a of [method, ...twins].flatMap(m => m.annotations).filter(a => /Mapping$|^(Consumes|Produces)$/.test(a.name))) {
+      const media = (key: string) => a.args.match(new RegExp(key + '\\s*=\\s*\\{?\\s*(?:MediaType\\.(\\w+)|"([^"]+)")'))?.slice(1).find(Boolean)?.replace(/_VALUE$/, '').toLowerCase().replace('_', '/');
+      const sent = media('consumes'), answered = media('produces');
+      if (sent && !doc.params.some(p => p.name === 'Content-Type')) doc.params.push({ name: 'Content-Type', in: 'header', type: sent });
+      if (answered && !doc.returns.some(p => p.name === 'Content-Type')) doc.returns.push({ name: 'Content-Type', in: 'header', type: answered });
+    }
+    const returned = method.returns ? shape(method.returns) : undefined;
+    if (returned && returned.type !== 'unknown' && returned.type !== '?') doc.response = returned;
+    const codes: Record<string, string> = { ok: '200', OK: '200', created: '201', CREATED: '201', accepted: '202', ACCEPTED: '202', noContent: '204', NO_CONTENT: '204', badRequest: '400', BAD_REQUEST: '400', UNAUTHORIZED: '401', FORBIDDEN: '403', notFound: '404', NOT_FOUND: '404', CONFLICT: '409', unprocessableEntity: '422', UNPROCESSABLE_ENTITY: '422' };
+    const declared = [method, ...twins].flatMap(m => m.annotations).find(a => a.name === 'ResponseStatus')?.args.match(/HttpStatus\.(\w+)/)?.[1];
+    doc.statuses = [...new Set([...(declared ? [declared] : []), ...(method.statuses ?? [])].map(s => codes[s] ?? s))];
+    if (!doc.statuses.some(s => /^2/.test(s)) && !declared) doc.statuses.push('200');
+    return doc;
+  };
+
   const covered = new Set<string>();
   const add = (source: Source, verb: string, route: string, handler: string, line: number, g: Gate) =>
     access.endpoints.push({ verb, route, name: handler, path: source.name, line, unit: path.basename(source.dir), ...g });
@@ -345,7 +449,11 @@ function java(input: Input, live: Source[], access: Access, use: Use) {
         covered.add(source.unit + '|' + method.name);
         routes = bases.map(b => joinPath(b, operation.route)); verbs = [operation.verb];
       }
-      for (const verb of verbs) for (const route of routes) add(from, verb, route, type.name + '.' + method.name, line, gate(source.unit, verb, route, type, [...method.annotations, ...inherited], classNotes, source, source));
+      const twins = parents.flatMap(p => p.type.methods.filter(m => m.name === method.name && m !== method));
+      for (const verb of verbs) for (const route of routes) {
+        add(from, verb, route, type.name + '.' + method.name, line, gate(source.unit, verb, route, type, [...method.annotations, ...inherited], classNotes, source, source));
+        docs.set(access.endpoints[access.endpoints.length - 1], describe(method, twins, route, verb));
+      }
     }
   }
   // Operations in the API description that no controller method was found for.
@@ -407,7 +515,7 @@ function front(input: Input, live: Source[], access: Access, use: Use) {
   const constant = (name: string, file: string): string | undefined => {
     const own = facts.get(file);
     if (own && name in own.constants) return own.constants[name];
-    const from = own?.imports[name.split('.')[0]];
+    const from = own?.imports[name.replace(/^call:/, '').split('.')[0]];
     const other = from ? facts.get(target(file, from) ?? '') : undefined;
     if (other && name in other.constants) return other.constants[name];
     const all = global.get(name);
@@ -432,11 +540,14 @@ function front(input: Input, live: Source[], access: Access, use: Use) {
     for (const g of [...f.guards, ...f.wrappers]) for (const v of g.perms) use(permission(v, file), 'front', proof(file, g.name, g));
     for (const d of f.declared) if (/^[\w:.\-*]+$/.test(d.name) && DECLARES.test(d.group)) use({ name: clean(d.name).name, kind: /role/i.test(d.group) ? 'role' : /scope/i.test(d.group) ? 'scope' : 'permission' }, 'front', proof(file, 'declared', d), true);
     for (const c of f.calls) {
-      let url = text(c.url, file).replace(/^\{[^}]*\}(?=\/)/, '').replace(/^https?:\/\/[^/]+/, '').replace(/[?#].*$/, '');
+      // The base of the URL says which service answers: {VITE_MS_AUTH}/users.
+      const raw = c.url.replace(/\$\{(call:[^}]+)\}/g, (all, name) => constant(name, file) ?? all);
+      const host = text(raw, file).match(/^https?:\/\/([\w.-]+)/)?.[1];
+      const service = raw.match(/^\$\{(?:env\.)?([A-Za-z_][\w.]*)\}(?=\/)/)?.[1].split('.').pop() ?? host;
+      let url = text(raw, file).replace(/^\{[^}]*\}(?=\/)/, '').replace(/^https?:\/\/[^/]+/, '').replace(/[?#].*$/, '');
       url = url.replace(/(?<!\/)\{(query|params|qs|search)\w*\}$/i, '');
       if (!url.startsWith('/') && !/^[\w-]+\//.test(url)) continue;
-      const host = text(c.url, file).match(/^https?:\/\/([\w.-]+)/)?.[1];
-      access.calls.push({ host, verb: c.verb || 'ANY', url: joinPath('', url), path: byFile.get(file)!.name, line: c.line, access: 'unknown', perms: [] });
+      access.calls.push({ host, service, name: c.name, area: areaOf(byFile.get(file)!.name), verb: c.verb || 'ANY', url: joinPath('', url), path: byFile.get(file)!.name, line: c.line, access: 'unknown', perms: [] });
     }
   }
 
@@ -467,6 +578,80 @@ function front(input: Input, live: Source[], access: Access, use: Use) {
     return { whole, inside };
   };
 
+  /** Guards a layout puts around its children, in its own file or in the components it renders. */
+  const around = (file: string | undefined, depth = 0, seen = new Set<string>()): { guard: Guard; file: string }[] => {
+    const f = file ? facts.get(file) : undefined;
+    if (!f || !file || seen.has(file)) return [];
+    seen.add(file);
+    const own = [...f.wrappers, ...f.guards.filter(g => !g.hook && (g.wraps || g.root))].map(guard => ({ guard, file }));
+    return depth < 3 ? [...own, ...f.renders.flatMap(spec => around(target(file, spec), depth + 1, seen))] : own;
+  };
+
+  /** A role the guard's own name states: CompanyRoleGuard, RequireAdminRole, AdminRoute. */
+  const namedRole = (name: string) => {
+    const m = name.match(/^(?:Require)?([A-Z]\w*?)Role(?:Guard|Route|Gate)?$/) ?? name.match(/^(?:Require)?(Admin|SuperAdmin|Manager|Owner|Staff)(?:Route|Guard|Gate|Only)?$/);
+    return m && !/^(User|Has|With|Check|Required?|Permission|Auth|Any|Allowed)$/.test(m[1]) ? m[1] : undefined;
+  };
+
+  // Every file's imports, to find the permission checks a page reaches through its components and hooks.
+  const all = new Map(live.filter(s => s.parsed.links).map(s => [s.file, s]));
+  const resolved = new Map<string, string | undefined>();
+  const resolveOnce = (file: string, spec: string) => {
+    const key = file + '\n' + spec;
+    if (!resolved.has(key)) resolved.set(key, target(file, spec));
+    return resolved.get(key);
+  };
+  /** The files that hold the wanted names, going through index files that only re-export. */
+  const holders = (file: string, names: string[] | '*', seen = new Set<string>()): string[] => {
+    const parsed = all.get(file)?.parsed;
+    if (!parsed || seen.has(file)) return [];
+    seen.add(file);
+    const again = parsed.links!.filter(l => l.reexport);
+    if (names === '*' || !again.length) return [file];
+    return unique(names.flatMap(name => {
+      if (parsed.defines!.includes(name)) return [file];
+      const direct = again.filter(l => l.names !== '*' && l.names.includes(name));
+      const from = direct.length ? direct : again.filter(l => l.names === '*');
+      return from.flatMap(l => { const next = resolveOnce(file, l.spec); return next ? holders(next, [name], new Set(seen)) : []; });
+    }));
+  };
+  // Navigation is shared by every page, so its permission checks are not actions of one page.
+  const CHROME = /(^|[\/-])(menu|sidebar|side-bar|navbar|nav-bar|header|footer|breadcrumbs?|navigation)([\/.-]|$)/i;
+  // The service that implements the check is not an action of the page that calls it.
+  const RULE_ENGINE = /(^|[\\/])(permissions?|auth|authorization|access|acl|abilit(y|ies))([\\/.-]?(service|utils?|helpers?|manager|policy))?\.[jt]s$|(permissions?|auth|access)[.-]?(service|utils?|helpers?)\.[jt]s$/i;
+  const NOT_RULES = /(schema|types?|mocks?|fixtures?|examples?|constants?|debug)[\/.-]/i;
+  const actionsOf = (start: string | undefined, open: string[]): Action[] => {
+    if (!start) return [];
+    const found = new Map<string, Action>(), seen = new Set<string>(), queue = [start];
+    while (queue.length && seen.size < 400) {
+      const file = queue.shift()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const source = all.get(file), f = facts.get(file);
+      if (!source || (file !== start && CHROME.test(source.name))) continue;
+      if (f && !NOT_RULES.test(source.name) && !RULE_ENGINE.test(source.name)) {
+        const uses = [...f.checks, ...f.guards.filter(g => !g.hook && !(file === start && g.root))];
+        for (const c of uses) for (const v of c.perms) {
+          const p = permission(v, file);
+          if (!p.name || (file === start && open.includes(p.name))) continue;
+          const label = words(c.context ?? ''), key = p.name + ' ' + label;
+          if (!found.has(key)) found.set(key, { name: p.name, kind: p.kind, label, path: source.name, line: c.line, code: c.code });
+        }
+      }
+      for (const link of source.parsed.links!) {
+        const next = resolveOnce(file, link.spec);
+        if (next) queue.push(...holders(next, link.names));
+      }
+    }
+    // The same permission with and without a description: keep the described ones.
+    const list = [...found.values()];
+    return list.filter(a => a.label || !list.some(b => b.name === a.name && b.label)).slice(0, 40);
+  };
+  const extra = (file: string | undefined, guards: { guard: Guard; file: string }[], open: Gate) => ({
+    roles: unique(guards.flatMap(g => g.guard.perms.length ? [] : namedRole(g.guard.name) ?? [])),
+    actions: actionsOf(file, open.perms),
+  });
+
   // Routers written in code: React Router, Angular, Vue Router.
   const mounted = new Set<string>();
   for (const [file, f] of facts) for (const r of f.routes) if (r.lazy) { const t = target(file, r.lazy); if (t && t !== file && facts.get(t)?.routes.length) mounted.add(t); }
@@ -480,15 +665,30 @@ function front(input: Input, live: Source[], access: Access, use: Use) {
       const guards = [...inherited, ...r.guards.map(guard => ({ guard, file }))];
       const lazy = r.lazy ? target(file, r.lazy) : undefined;
       const children = f.routes.some(x => x.parent === i);
-      if (children) walk(file, i, route, guards, seen);
+      // routes.ts names the file of each route: a layout or parent passes its guards down.
+      const own_file = r.module ? target(file, r.module) : undefined;
+      if (r.module && !r.layout) {
+        const inner = within(own_file), outer = around(own_file).filter(g => !inner.whole.some(w => w.file === g.file && w.guard.line === g.guard.line));
+        const every = [...guards, ...inner.whole, ...outer.filter(g => g.file !== own_file)];
+        const result = gate(every, guarded ? 'public' : 'unknown', inner.inside);
+        access.pages.push({
+          verb: 'PAGE', route: route.replace(/:(\w+)\??/g, '{$1}').replace(/\*$/, '*'), name: path.basename(r.module).replace(/\.\w+$/, ''), path: byFile.get(file)!.name, line: r.line, unit: path.basename(byFile.get(file)!.dir),
+          ...result, ...extra(own_file, every, result),
+        });
+      }
+      if (children) walk(file, i, route, r.module ? [...guards, ...around(own_file)] : guards, seen);
+      else if (r.module) return;
       else if (lazy && facts.get(lazy)?.routes.length && !seen.has(lazy)) walk(lazy, -1, route, guards, new Set([...seen, lazy]));
       else if (!r.redirect && (r.component || r.lazy)) {
         const imported = r.component ? f.imports[r.component.split('.')[0]] : undefined;
         const component = lazy ?? (imported ? target(file, imported) : undefined);
         const inner = within(component);
+        const result = gate([...guards, ...inner.whole], guarded ? 'public' : 'unknown', inner.inside);
+        const name = r.component?.split('.')[0] ?? '';
+        const start = component && (all.get(component)?.parsed.links?.some(l => l.reexport) ? holders(component, [name])[0] : component);
         access.pages.push({
           verb: 'PAGE', route: route.replace(/:(\w+)\??/g, '{$1}'), name: r.component ?? path.basename(r.lazy ?? ''), path: byFile.get(file)!.name, line: r.line, unit: path.basename(byFile.get(file)!.dir),
-          ...gate([...guards, ...inner.whole], guarded ? 'public' : 'unknown', inner.inside),
+          ...result, ...extra(start, [...guards, ...inner.whole], result),
         });
       }
     });
@@ -529,7 +729,7 @@ function front(input: Input, live: Source[], access: Access, use: Use) {
       if (middleware && !chain.length) g.notes.push({ key: 'middleware may protect this route; check {0}', args: [byFile.get(middleware)!.name] });
       return { verb, route, name: path.basename(path.dirname(file)) || 'page', path: source.name, line, unit: path.basename(source.dir), ...g };
     };
-    if (!api) access.pages.push(make('PAGE', 1));
+    if (!api) { const page = make('PAGE', 1); access.pages.push({ ...page, ...extra(file, chain, page) }); }
     else if (app) for (const h of f.handlers) access.endpoints.push(make(h.verb, h.line));
     else access.endpoints.push(make('ANY', 1));
   }

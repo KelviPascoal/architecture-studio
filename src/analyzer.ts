@@ -187,7 +187,7 @@ export async function analyze(roots: Root[] | string, options: Options): Promise
 
   const snapshot: Snapshot = {
     linkEvidence: {}, mentions: {}, remotes: [], scopes: [],
-    access: { shared: [], channels: [], pages: [], endpoints: [], calls: [], permissions: [], notes: [] },
+    access: { entities: [], shared: [], channels: [], pages: [], endpoints: [], calls: [], permissions: [], notes: [] },
     federation: [], versions: [], others: found.others, files: [], docs: [], imports: 0, unresolved: [], links: {}, suspectLinks: [], externals: [], cycles: [], units: [], connections: [], endpoints: [],
     architecture: { type: 'Not identified', confidence: 'low', reasons: [] }, rules: 0,
     spring: { fieldInjection: 0, manyDependencies: [], controllerEntity: 0, modulith: false },

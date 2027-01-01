@@ -10,7 +10,7 @@ let state = {};
 let doc;
 
 const VIEWS = {
-  'Architecture': architectureView, 'Structure': structureView, 'Dependency Graph': graphView, 'Access': accessView, 'Services': servicesView, 'Validation': validationView,
+  'Architecture': architectureView, 'Structure': structureView, 'Dependency Graph': graphView, 'Access': accessView, 'APIs': apisView, 'Entities': entitiesView, 'Services': servicesView, 'Validation': validationView,
   'Insights': insightsView, 'Report': reportView, 'Guide': guide, 'About': about,
 };
 
@@ -32,6 +32,8 @@ function render() {
       className: current === name ? 'on' : '', textContent: t(name === 'dark' ? 'Dark' : 'Light'), ariaPressed: String(current === name),
       onclick: () => { ui.theme = name; save(); render(); },
     }))),
+    el('select', { className: 'lang', ariaLabel: t('Language'), title: t('Language'), onchange: e => { setLanguage(e.target.value); api.postMessage({ type: 'language', value: e.target.value }); render(); } },
+      ...Object.entries(LANGUAGES).map(([value, [label]]) => el('option', { value, textContent: label, selected: value === language }))),
     el('button', { className: 'secondary', textContent: t('Full screen'), onclick: () => setFull(true) }),
     el('button', { textContent: t(busy ? 'Cancel' : 'Analyze Project'), onclick: () => api.postMessage({ type: busy ? 'cancel' : 'analyze' }) }));
   const nodes = [header];
@@ -111,6 +113,8 @@ function guide() {
   return page([
     ['Start here', '1. Click the Architecture Studio icon in the Activity Bar, on the left side of VS Code.', '2. Click Analyze Project. The map opens here and the module list fills the side bar.', '3. Click a module to see its files, then click a file to open it.', 'Tip: drag the icon up or down in the Activity Bar to choose its position.'],
     ['Who can reach what', 'The Access tab lists pages, endpoints, API calls and permissions, with the line that proves each one. Not determined means no rule could be read, not that the route is open. If your guards have their own names, add .architecture-studio.json at the root with {"guards": ["MyGuard"]}.'],
+    ['API documentation', 'The APIs tab documents the APIs the project calls and the ones it exposes, grouped by feature or module. Click a row to see its parameters, headers, cookies, body, response and permissions; nothing is sent. Export Markdown saves it as a file.'],
+    ['Entities', 'The Entities tab groups the back-end types by family, with their fields, relations and the routes that use them.'],
     ['Services', 'The Services tab draws who calls whom, topics and queues, and objects repeated across services. Click a box for its details.'],
     ['What you can do', 'See your project by architecture, browse it as a list or a map, edit files, read folder documentation and review Git changes before committing. Works with TypeScript, JavaScript and Java with Spring Boot.'],
     ['Architecture', 'The layers and feature modules drawn from your imports, with the number of imports between them and the external systems. Click a block to see its evidence, documentation and files.'],

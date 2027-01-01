@@ -1,5 +1,5 @@
 // The Access tab (pages, endpoints, calls, permissions) and the Services tab (who depends on whom).
-const LEVELS = [['public', 'Public'], ['authenticated', 'Signed in'], ['restricted', 'Needs permission'], ['denied', 'Blocked'], ['unknown', 'Not determined']];
+const LEVELS = [['public', 'Public'], ['authenticated', 'Signed in'], ['restricted', 'Needs role or permission'], ['denied', 'Blocked'], ['unknown', 'Not determined']];
 const level = key => el('span', { className: 'lvl l-' + key }, el('i', {}), t(LEVELS.find(l => l[0] === key)[1]));
 const where = (path, line) => el('button', { className: 'link', textContent: path + ':' + line, onclick: e => { e.stopPropagation(); openFile(path, line); } });
 const verbTag = verb => el('span', { className: 'verb v-' + verb.toLowerCase(), textContent: verb });
@@ -9,6 +9,11 @@ const segmented = (options, current, choose) => el('div', { className: 'segmente
 
 // "workpass.client.microfront" reads as "client" on a box.
 const brief = name => name.replace(/^@[^/]+\//, '').replace(/^spring-(petclinic-)?/, '').replace(/[.-](microfront|mfe|mf)$/i, '').replace(/^[\w-]+\./, '');
+
+// MANAGE_USERS reads as "Manage users"; the code stays in the tooltip and in the details.
+const readable = name => { const s = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/[:.]/g, ': ').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+const chip = (name, cls = '', text = readable(name)) => el('span', { className: 'perm ' + cls, title: name, textContent: text });
+const roleChip = name => chip(name, 'role', t('Role: {0}', readable(name)));
 
 function accessView(snapshot, git, ui) {
   const a = snapshot.access;
@@ -31,7 +36,7 @@ function accessView(snapshot, git, ui) {
   const draw = () => {
     const q = ui.accessQuery.toLowerCase();
     const shown = items.filter(i => (!ui.accessLevel || i.access === ui.accessLevel)
-      && (!q || [i.route, i.url, i.name, i.path, i.target, ...(i.perms || []), ...(i.uses || []).map(u => u.path)].some(v => v && v.toLowerCase().includes(q))));
+      && (!q || [i.route, i.url, i.name, i.path, i.target, ...(i.perms || []), ...(i.roles || []), ...(i.actions || []).flatMap(x => [x.name, readable(x.name), x.label]), ...(i.uses || []).map(u => u.path)].some(v => v && v.toLowerCase().includes(q))));
     const grouped = !permissions && ui.accessTab !== 'Pages' && !ui.accessFlat;
     const first = shown.slice(0, 500);
     const rows = permissions ? first.map(i => permissionRow(i, ui)) : grouped ? familyBlocks(first, ui, !!(q || ui.accessLevel))
@@ -46,6 +51,145 @@ function accessView(snapshot, git, ui) {
   draw();
   return el('article', { className: 'board' }, head, ...a.notes.map(n => el('div', { className: 'banner' }, el('span', { textContent: noteText(n) }), where(n.path, n.line))),
     tiles, el('div', { className: 'bar-tools' }, search, ...grouping.filter(Boolean)), body);
+}
+
+// ---------------------------------------------------------------- API documentation
+const areaLabel = area => { const [kind, name] = (area || 'module:').split(':'); return kind === 'feature' ? t('Feature: {0}', name) : kind === 'shared' ? (name ? t('Shared: {0}', name) : t('Shared')) : name || '/'; };
+const areaRank = area => ['feature', 'module', 'shared'].indexOf((area || '').split(':')[0]);
+function apiGroups(items) {
+  const groups = new Map();
+  for (const i of items) { const key = (i.unit ? i.unit + ' ' : '') + i.area; (groups.get(key) || groups.set(key, { area: i.area, unit: i.unit || '', items: [] }).get(key)).items.push(i); }
+  for (const g of groups.values()) g.items.sort((a, b) => (a.route || a.url).localeCompare(b.route || b.url) || ORDER.indexOf(a.verb) - ORDER.indexOf(b.verb));
+  return [...groups.values()].sort((a, b) => a.unit.localeCompare(b.unit) || areaRank(a.area) - areaRank(b.area) || a.area.localeCompare(b.area));
+}
+const apiWho = i => i.route ? [...(i.roles || []), ...i.perms].map(readable).join(', ') || t((LEVELS.find(l => l[0] === i.access) || LEVELS[4])[1]) : i.service || '';
+
+function apiMarkdown(snapshot) {
+  const cell = x => String(x || '').replace(/\|/g, '\\|');
+  const out = ['# ' + t('API documentation') + ': ' + document.body.dataset.project, ''];
+  const section = (title, items, columns, row) => {
+    if (!items.length) return;
+    out.push('## ' + title + ' (' + items.length + ')', '');
+    for (const g of apiGroups(items)) out.push('### ' + (g.unit ? g.unit + ' / ' : '') + areaLabel(g.area) + ' (' + g.items.length + ')', '', '| ' + columns.join(' | ') + ' |', '|' + columns.map(() => '---').join('|') + '|', ...g.items.map(i => '| ' + row(i).map(cell).join(' | ') + ' |'), '');
+  };
+  section(t('APIs exposed by this project'), snapshot.access.endpoints, [t('Method'), t('Path'), t('Handler'), t('Access'), t('File')], i => [i.verb, '`' + i.route + '`', i.name, apiWho(i), i.path + ':' + i.line]);
+  section(t('APIs this project calls'), snapshot.access.calls, [t('Method'), t('Path'), t('Function'), t('Service'), t('File')], i => [i.verb, '`' + i.url + '`', i.name, i.service, i.path + ':' + i.line]);
+  const documented = [...snapshot.access.endpoints, ...snapshot.access.calls].filter(i => i.doc);
+  if (documented.length) out.push('## ' + t('Request and response'), '', ...documented.flatMap(docMarkdown));
+  out.push('_' + t('Read from the code without running it. A URL assembled at run time may be missing.') + '_', '');
+  return out.join('\n');
+}
+
+function apiRow(i, ui) {
+  const key = [i.verb, i.route || i.url, i.path, i.line].join(' '), open = ui.apiRow === key;
+  const toggle = () => { ui.apiRow = open ? '' : key; render(); };
+  return el('div', { className: 'entry' + (open ? ' open' : '') },
+    el('div', { className: 'line api', role: 'button', tabIndex: 0, ariaExpanded: String(open), onclick: toggle, onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(); } } },
+      verbTag(i.verb), el('code', { className: 'route', textContent: i.route || i.url }), el('span', { className: 'handler', textContent: i.name || '' }), grow(),
+      apiWho(i) ? el('span', { className: 'perm', textContent: apiWho(i) }) : null, where(i.path, i.line), el('span', { className: 'chevron', textContent: '›' })),
+    open ? el('div', { className: 'detail' }, docPanel(i) || el('p', { className: 'muted', textContent: t('Nothing found in the code.') })) : null);
+}
+
+function apisView(snapshot, git, ui) {
+  const a = snapshot.access;
+  ui.apiSide ||= a.calls.length || !a.endpoints.length ? 'Consumed' : 'Exposed';
+  ui.apiQuery ||= '';
+  ui.apiOpen ||= new Set();
+  const items = ui.apiSide === 'Consumed' ? a.calls : a.endpoints;
+  const head = el('div', { className: 'pagehead' },
+    el('div', {}, el('h2', { textContent: t('API documentation') }), el('p', { textContent: t('Every API the project calls and every API it opens, grouped by feature or module.') })), grow(),
+    segmented([['Consumed', 'APIs this project calls', a.calls.length], ['Exposed', 'APIs this project exposes', a.endpoints.length]], ui.apiSide, side => { ui.apiSide = side; ui.apiQuery = ''; ui.apiOpen = new Set(); render(); }));
+  const body = el('div', { className: 'access' });
+  const search = el('input', { type: 'search', className: 'search', placeholder: t('Filter by path, function, service or file'), value: ui.apiQuery, ariaLabel: t('Filter by path, function, service or file') });
+  const draw = () => {
+    const q = ui.apiQuery.toLowerCase();
+    const shown = items.filter(i => !q || [i.verb, i.route, i.url, i.name, i.path, i.service, areaLabel(i.area)].some(v => v && v.toLowerCase().includes(q)));
+    const groups = apiGroups(shown);
+    body.replaceChildren(...(groups.length ? groups.map(g => {
+      const key = g.unit + g.area, open = !!q || groups.length === 1 || ui.apiOpen.has(key);
+      return el('section', { className: 'family' + (open ? ' open' : '') },
+        el('button', { className: 'familyhead', ariaExpanded: String(open), onclick: () => { if (!ui.apiOpen.delete(key)) ui.apiOpen.add(key); render(); } },
+          el('span', { className: 'who' }, el('strong', { textContent: areaLabel(g.area) }), el('small', { textContent: g.unit })), grow(),
+          el('span', { className: 'verbs' }, ...ORDER.map(v => [v, g.items.filter(i => i.verb === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'verb v-' + v.toLowerCase() }, v, el('b', { textContent: String(n) })))),
+          el('span', { className: 'chevron', textContent: '›' })),
+        open ? el('div', { className: 'members' }, ...g.items.map(i => apiRow(i, ui))) : null);
+    }) : [el('p', { className: 'empty', textContent: t(items.length ? 'Nothing matches this filter.' : ui.apiSide === 'Consumed' ? EMPTY['API calls'] : EMPTY.Endpoints) })]));
+  };
+  search.oninput = () => { ui.apiQuery = search.value; draw(); };
+  draw();
+  const all = new Set(apiGroups(items).map(g => g.unit + g.area));
+  return el('article', { className: 'board' }, head, el('div', { className: 'bar-tools' }, search,
+    el('button', { className: 'ghost', textContent: t(ui.apiOpen.size ? 'Collapse all' : 'Expand all'), onclick: () => { ui.apiOpen = ui.apiOpen.size ? new Set() : all; render(); } }),
+    el('button', { textContent: t('Export Markdown'), onclick: () => api.postMessage({ type: 'export', text: apiMarkdown(snapshot) }) })), body);
+}
+
+const ENTITY_ROLES = { entity: 'Entity', request: 'Request', response: 'Response', enum: 'Enum', other: 'Other' };
+const FAMILY_PAGE = 80;
+/** The other types a field points to, so a relation can be followed. */
+const pointsTo = (e, names) => [...new Set(e.fields.flatMap(f => (f.type + ' ' + (f.note?.startsWith('ref ') ? f.note.slice(4) : '')).match(/[A-Z]\w*/g) || []))].filter(n => n !== e.name && names.has(n));
+const fieldNote = n => !n ? null : n === 'key' ? t('key') : n.startsWith('from ') ? t('from {0}', n.slice(5)) : n;
+
+function entityBlock(e, names, go) {
+  const links = pointsTo(e, names);
+  return el('div', { className: 'docblock entity' },
+    el('div', { className: 'entityhead' }, el('strong', { textContent: e.name }), el('span', { className: 'role r-' + e.role, textContent: t(ENTITY_ROLES[e.role]) }), el('small', { textContent: e.source }), grow(), where(e.path, e.line)),
+    e.extends ? el('p', { className: 'muted', textContent: t('Extends {0}', e.extends) }) : null,
+    ...e.fields.map(f => el('div', { className: 'field' }, el('code', { textContent: f.name }), el('span', { className: 'type', textContent: f.type }),
+      f.required ? el('span', { className: 'req', textContent: t('required') }) : null, f.note ? el('span', { className: 'muted', textContent: fieldNote(f.note) }) : null)),
+    links.length ? el('div', { className: 'field' }, el('small', { textContent: t('Related to') }), ...links.map(n => el('button', { className: 'ghost', textContent: n, onclick: () => go(n) }))) : null,
+    e.usedBy.length ? el('div', { className: 'usedby' }, el('small', { textContent: t('Used by') }), ...e.usedBy.map(u => el('div', { className: 'field' }, verbTag(u.verb), el('code', { textContent: u.route }), el('span', { className: 'muted', textContent: t(u.as === 'request' ? 'Request body' : 'Response body') })))) : null);
+}
+
+function entityGroups(list) {
+  const groups = new Map();
+  for (const e of list) (groups.get(e.unit + '|' + e.family) || groups.set(e.unit + '|' + e.family, { unit: e.unit, family: e.family, items: [] }).get(e.unit + '|' + e.family)).items.push(e);
+  const order = Object.keys(ENTITY_ROLES);
+  for (const g of groups.values()) g.items.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role) || a.name.localeCompare(b.name));
+  return [...groups.values()].sort((a, b) => a.family.localeCompare(b.family));
+}
+
+function entityMarkdown(snapshot) {
+  const out = ['# ' + t('Entities') + ': ' + document.body.dataset.project, ''];
+  for (const g of entityGroups(snapshot.access.entities)) {
+    out.push('## ' + g.family + (g.unit ? ' (' + g.unit + ')' : ''), '');
+    for (const e of g.items) out.push('### ' + e.name + ' · ' + t(ENTITY_ROLES[e.role]), '', e.path + ':' + e.line, '', ...e.fields.map(f => '- `' + f.name + '`: ' + f.type.replace(/</g, '&lt;') + (f.required ? ' (' + t('required') + ')' : '') + (f.note ? ', ' + fieldNote(f.note) : '')), '',
+      ...e.usedBy.map(u => '- ' + t('Used by') + ' ' + u.verb + ' `' + u.route + '`'), '');
+  }
+  return out.join('\n');
+}
+
+function entitiesView(snapshot, git, ui) {
+  const all = snapshot.access.entities || [];
+  ui.entityQuery ||= '';
+  ui.entityOpen ||= new Set();
+  ui.entityShown ||= FAMILY_PAGE;
+  const names = new Set(all.map(e => e.name));
+  const head = el('div', { className: 'pagehead' }, el('div', {}, el('h2', { textContent: t('Entities') }), el('p', { textContent: t('The data types of the back-end, grouped by family: entities, requests and responses.') })), grow(),
+    el('span', { className: 'muted', textContent: t('{0} types in {1} families', all.length, entityGroups(all).length) }));
+  const body = el('div', { className: 'access' });
+  const search = el('input', { type: 'search', className: 'search', placeholder: t('Filter by name or field'), value: ui.entityQuery, ariaLabel: t('Filter by name or field') });
+  const go = name => { const e = all.find(x => x.name === name); ui.entityQuery = e.family; ui.entityOpen.add(e.unit + '|' + e.family); render(); };
+  const draw = () => {
+    const q = ui.entityQuery.toLowerCase();
+    // A match shows the whole family, so the request and response stay next to their entity.
+    const groups = entityGroups(all).filter(g => !q || g.family.toLowerCase().includes(q) || g.items.some(e => e.name.toLowerCase().includes(q) || e.fields.some(f => f.name.toLowerCase().includes(q))));
+    body.replaceChildren(...(groups.length ? groups.slice(0, ui.entityShown).map(g => {
+      const key = g.unit + '|' + g.family, open = ui.entityOpen.has(key) || groups.length === 1;
+      return el('section', { className: 'family' + (open ? ' open' : '') },
+        el('button', { className: 'familyhead', ariaExpanded: String(open), onclick: () => { if (!ui.entityOpen.delete(key)) ui.entityOpen.add(key); render(); } },
+          el('span', { className: 'avatar', textContent: g.family.slice(0, 2).toUpperCase() }),
+          el('span', { className: 'who' }, el('strong', { textContent: g.family }), el('small', { textContent: g.unit })), grow(),
+          ...Object.keys(ENTITY_ROLES).map(r => [r, g.items.filter(e => e.role === r).length]).filter(x => x[1]).map(([r, n]) => el('span', { className: 'role r-' + r }, t(ENTITY_ROLES[r]), el('b', { textContent: String(n) }))),
+          el('span', { className: 'chevron', textContent: '›' })),
+        open ? el('div', { className: 'detail entities' }, ...g.items.map(e => entityBlock(e, names, go))) : null);
+    }) : [el('p', { className: 'empty', textContent: t(all.length ? 'Nothing matches this filter.' : 'No back-end types found. Java classes and records, TypeORM, Prisma, Mongoose, zod, DTO classes and OpenAPI schemas are read.') })]),
+      ...(groups.length > ui.entityShown ? [el('button', { className: 'ghost', textContent: t('Show more'), onclick: () => { ui.entityShown += FAMILY_PAGE; render(); } })] : []));
+  };
+  search.oninput = () => { ui.entityQuery = search.value; draw(); };
+  draw();
+  return el('article', { className: 'board' }, head, el('div', { className: 'bar-tools' }, search,
+    el('button', { className: 'ghost', textContent: t(ui.entityOpen.size ? 'Collapse all' : 'Expand all'), onclick: () => { ui.entityOpen = ui.entityOpen.size ? new Set() : new Set(entityGroups(all).slice(0, ui.entityShown).map(g => g.unit + '|' + g.family)); render(); } }),
+    el('button', { textContent: t('Export Markdown'), onclick: () => api.postMessage({ type: 'export', text: entityMarkdown(snapshot) }) })), body);
 }
 
 const EMPTY = {
@@ -88,6 +232,46 @@ function familyBlocks(items, ui, filtering) {
   });
 }
 
+const PLACES = [['path', 'Path parameters'], ['query', 'Query parameters'], ['header', 'Headers'], ['cookie', 'Cookies']];
+/** Fields of a body as an indented list. */
+const fieldList = (fields, depth = 0) => fields.flatMap(f => [
+  el('div', { className: 'field', style: `padding-left:${depth * 18}px` }, el('code', { textContent: t(f.name) }), el('span', { className: 'type', textContent: t(f.type) }),
+    f.required ? el('span', { className: 'req', textContent: t('required') }) : null, f.from ? el('span', { className: 'muted', textContent: t(f.from.replace(/ by .*/, ' by {0}'), f.from.split(' by ')[1]) }) : null),
+  ...(f.fields ? fieldList(f.fields, depth + 1) : [])]);
+const block = (title, ...content) => el('section', { className: 'docblock' }, el('h4', { textContent: title }), ...content);
+const none = () => el('p', { className: 'muted', textContent: t('Nothing found in the code.') });
+const bodyBlock = shape => shape ? [el('div', { className: 'field' }, el('span', { className: 'type whole', textContent: shape.type })), ...fieldList(shape.fields || [])] : [none()];
+
+/** What goes in and what comes back, as read from the code. Nothing is sent. */
+function docPanel(i) {
+  const d = i.doc;
+  if (!d) return null;
+  const inPlace = (list, place) => list.filter(p => p.in === place);
+  const group = list => PLACES.flatMap(([place, title]) => inPlace(list, place).length ? [el('h5', { textContent: t(title) }), ...fieldList(inPlace(list, place))] : []);
+  const sent = group(d.params), back = group(d.returns);
+  return el('div', { className: 'doc' },
+    block(t('Who can call it'), el('div', { className: 'field' }, level(i.access), ...(i.perms || []).map(p => chip(p, 'need')))),
+    el('div', { className: 'docsides' },
+      el('div', {}, block(t('Request'), ...(sent.length ? sent : [none()])), block(t('Request body'), ...bodyBlock(d.body))),
+      el('div', {}, block(t('Response'), !d.statuses.length && !back.length ? none() : null, d.statuses.length ? el('div', { className: 'field' }, ...d.statuses.map(s => el('span', { className: 'status s' + String(s)[0], textContent: s }))) : null, ...back), block(t('Response body'), ...bodyBlock(d.response)))),
+    d.spec ? el('p', { className: 'muted', textContent: t('Completed with the API description file of this project.') }) : null);
+}
+
+/** The same panel as Markdown lines. */
+function docMarkdown(i) {
+  const d = i.doc, out = [];
+  const add = (fields, depth) => { for (const f of fields) { out.push('  '.repeat(depth) + '- `' + t(f.name) + '`: ' + t(f.type) + (f.required ? ' (' + t('required') + ')' : '')); if (f.fields) add(f.fields, depth + 1); } };
+  out.push('#### ' + i.verb + ' `' + (i.route || i.url) + '`', '');
+  out.push('**' + t('Who can call it') + ':** ' + (apiWho({ ...i, service: undefined }) || t('Not determined')), '');
+  for (const [list, title] of [[d.params, 'Request'], [d.returns, 'Response']]) for (const [place, label] of PLACES) {
+    const found = list.filter(p => p.in === place);
+    if (found.length) { out.push('**' + t(title) + ', ' + t(label) + '**', ''); add(found, 0); out.push(''); }
+  }
+  if (d.statuses.length) out.push('**Status:** ' + d.statuses.join(', '), '');
+  for (const [shape, title] of [[d.body, 'Request body'], [d.response, 'Response body']]) if (shape) { out.push('**' + t(title) + ':** ' + shape.type.replace(/[<>]/g, c => c === '<' ? '&lt;' : '&gt;'), ''); add(shape.fields || [], 0); out.push(''); }
+  return out;
+}
+
 function accessRow(i, ui) {
   const title = i.route || i.url, key = [i.verb, title, i.path, i.line].join(' ');
   const open = ui.accessOpen === key;
@@ -95,12 +279,20 @@ function accessRow(i, ui) {
   row.append(el('button', { className: 'line', ariaExpanded: String(open), onclick: () => { ui.accessOpen = open ? '' : key; render(); } },
     i.verb === 'PAGE' ? null : verbTag(i.verb), el('code', { className: 'route', textContent: title }),
     el('span', { className: 'handler', textContent: i.verb === 'PAGE' ? i.name : i.target ? '→ ' + i.target : i.name || '' }), grow(),
-    ...i.perms.slice(0, 3).map(p => el('span', { className: 'perm', textContent: p })), i.perms.length > 3 ? el('span', { className: 'perm', textContent: '+' + (i.perms.length - 3) }) : null, level(i.access)));
+    ...(i.roles || []).map(roleChip), ...i.perms.slice(0, 4).map(p => chip(p, 'need')), i.perms.length > 4 ? el('span', { className: 'perm', textContent: '+' + (i.perms.length - 4) }) : null, level(i.access)));
+  // What the page lets each permission do, visible without opening the row.
+  if (i.actions?.length) {
+    const shown = open ? i.actions : i.actions.slice(0, 6);
+    row.append(el('div', { className: 'inside' }, el('small', { textContent: t('Inside this page') }),
+      ...shown.map(x => el('button', { className: 'action', title: x.name + '  ' + x.path + ':' + x.line, onclick: () => openFile(x.path, x.line) }, chip(x.name), x.label ? el('span', { textContent: x.label }) : null)),
+      i.actions.length > shown.length ? el('span', { className: 'perm', textContent: '+' + (i.actions.length - shown.length) }) : null));
+  }
   if (!open) return row;
   const proof = (label, path, line, code) => el('div', { className: 'why' }, el('div', {}, el('b', { textContent: label }), where(path, line)), code ? el('pre', { textContent: code }) : null);
-  const detail = el('div', { className: 'detail' }, proof(t('Declared at'), i.path, i.line));
+  const detail = el('div', { className: 'detail' }, docPanel(i), proof(t('Declared at'), i.path, i.line));
   for (const p of i.proofs || []) detail.append(proof(p.label, p.path, p.line, p.code));
-  for (const n of i.notes || []) detail.append(el('p', { className: 'muted', textContent: noteText(n) }));
+  for (const x of i.actions || []) detail.append(proof(readable(x.name) + (x.label ? ' → ' + x.label : ''), x.path, x.line, x.code));
+  for (const n of i.notes || []) if (!i.actions?.length || n.key !== 'Parts of the page require {0}') detail.append(el('p', { className: 'muted', textContent: noteText(n) }));
   if (i.proofs && !i.proofs.length) detail.append(el('p', { className: 'muted', textContent: t(i.access === 'public' ? 'No guard was found on this route or its parents.' : 'No rule was found for this route.') }));
   if (!i.proofs && !i.target) detail.append(el('p', { className: 'muted', textContent: t('No endpoint of this workspace matches this call. Open the back-end folder in the same workspace to connect them.') }));
   row.append(detail);

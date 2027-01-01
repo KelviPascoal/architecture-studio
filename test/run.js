@@ -210,6 +210,102 @@ const issues = (s, f) => s.files.find(x => x.path === f).issues.map(i => [i.leve
   assert.ok(!s.connections.some(c => nameOf(c.from) === 'ship' && nameOf(c.to) === 'types'), 'a commented dependency is not one');
   assert.notStrictEqual(s.architecture.type, 'Microservices', 'sharing a library is not calling a service');
   fs.rmSync(libs.root, { recursive: true });
+  // React Router framework mode: routes.ts, guards inside layout components and inside pages.
+  const framework = make({
+  "package.json": "{\"name\":\"rr\",\"scripts\":{\"dev\":\"react-router dev\"},\"dependencies\":{\"react-router\":\"7\"}}",
+  "tsconfig.json": "{\"compilerOptions\":{\"jsx\":\"react-jsx\",\"moduleResolution\":\"bundler\",\"module\":\"esnext\",\"baseUrl\":\".\",\"paths\":{\"@ui/*\":[\"src/ui/*\"]}}}",
+  "src/ui/app-layout.tsx": "import { Base } from './base';\nimport { Outlet } from 'react-router';\nexport default () => <Base><Outlet /></Base>;",
+  "src/ui/base.tsx": "import { AuthGuard, CompanyRoleGuard } from '@ui/guards';\nexport const Base = ({ children }) => (\n  <Providers>\n    <AuthGuard>\n      <CompanyRoleGuard>{children}</CompanyRoleGuard>\n    </AuthGuard>\n  </Providers>\n);",
+  "src/ui/guards.tsx": "export const AuthGuard = ({ children }) => children;\nexport const CompanyRoleGuard = ({ children }) => children;",
+  "src/ui/types.ts": "export enum Permission { BILLING = 'MANAGE_BILLING' }",
+  "src/config/routes.ts": "import { type RouteConfig, index, layout, prefix, route } from '@react-router/dev/routes';\nconst isLocal = process.env.X === 'local';\nexport default [\n  layout('../pages/login-layout.tsx', [...prefix('login', [route('company', '../pages/signin.tsx', [route('forgot', '../pages/forgot.tsx')])])]),\n  layout('../ui/app-layout.tsx', [\n    ...prefix('company', [\n      index('../pages/home.tsx'),\n      route('billing', '../pages/billing.tsx'),\n      route(':id/board', '../pages/board.tsx'),\n    ]),\n  ]),\n  ...(isLocal ? [route('dev', '../pages/dev.tsx')] : []),\n] satisfies RouteConfig;",
+  "src/pages/forgot.tsx": "export default () => <div/>;",
+  "src/pages/home.tsx": "export default () => <div/>;",
+  "src/pages/login-layout.tsx": "import { Outlet } from 'react-router';\nexport default () => <div><Outlet /></div>;",
+  "src/pages/dev.tsx": "export default () => <div/>;",
+  "src/pages/board.tsx": "import { BoardRoleGuard } from '@ui/board';\nexport default () => <BoardRoleGuard mode=\"recruiter\"><div/></BoardRoleGuard>;",
+  "src/pages/billing.tsx": "import { PermissionGuard } from '@ui/permission';\nimport { Permission } from '../ui/types';\nexport default () => (\n  <PermissionGuard permission={Permission.BILLING}>\n    <div />\n  </PermissionGuard>\n);",
+  "src/pages/signin.tsx": "export default () => <div/>;"
+});
+  s = await run(framework.root);
+  assert.deepStrictEqual(s.access.pages.map(p => [p.route, p.access, p.perms.join()].join(' ')), [
+    '/company authenticated ', '/company/{id}/board restricted recruiter', '/company/billing restricted MANAGE_BILLING',
+    '/dev public ', '/login/company public ', '/login/company/forgot public ']);
+  fs.rmSync(framework.root, { recursive: true });
+
+  // Permission checks reached through a barrel file are actions of the page that imports them.
+  const actions = make({
+    'src/router.tsx': "import Users from './pages/users';\nexport const routes = [{ path: '/users', element: <Users /> }];\n",
+    'src/pages/users.tsx': "import { UserList } from '../features';\nexport default function Users() { return <UserList />; }\n",
+    'src/features/index.ts': "export { UserList } from './user-list';\nexport { Billing } from './billing';\n",
+    'src/features/user-list.tsx': "export function UserList() { return <div>{hasPermission('user:delete') && <button onClick={() => removeUser()}>Delete</button>}</div>; }\n",
+    'src/features/billing.tsx': "export function Billing() { return <div>{hasPermission('billing:edit') && <button>Edit</button>}</div>; }\n",
+  });
+  s = await run(actions.root);
+  assert.deepStrictEqual(s.access.pages[0].actions.map(a => a.name + ' ' + a.label), ['user:delete Remove user']);
+  fs.rmSync(actions.root, { recursive: true });
+
+  // A project's own request helper, with the URL built from constants, grouped by feature and shared.
+  const helpers = make({
+    'src/features/billing/api/invoices.ts': "export const getInvoices = async (id: number) => {\n  const base = import.meta.env.VITE_MS_BILLING;\n  const url = buildUrlWithParams(`${base}/companies/${id}/invoices`, { page: 1 });\n  return createApiRequest<Invoice[]>(url, 'get');\n};\n",
+    'src/shared/apis/domains/users/users.ts': "export function patchLanguage(body: unknown) {\n  const url = `${import.meta.env.VITE_MS_AUTH}/users/language`;\n  return apiRequest({ url, method: 'PATCH', data: body });\n}\n",
+  });
+  s = await run(helpers.root);
+  assert.deepStrictEqual(s.access.calls.map(c => [c.verb, c.url, c.service, c.name, c.area].join(' ')), [
+    'GET /companies/{id}/invoices VITE_MS_BILLING getInvoices feature:billing', 'PATCH /users/language VITE_MS_AUTH patchLanguage shared:users']);
+  fs.rmSync(helpers.root, { recursive: true });
+
+  // Request and response of each framework, read from the code alone.
+  const wire = make({
+    'server/package.json': '{"dependencies":{"express":"^4","fastify":"^4","koa":"^2","koa-router":"^12","zod":"^3"}}',
+    'server/schemas.ts': "import { z } from 'zod';\nexport const userSchema = z.object({ name: z.string(), age: z.number().optional() });\n",
+    'server/controller.ts': "export const createUser = async (req, res) => {\n  const { name } = req.body;\n  const trace = req.headers['x-trace-id'];\n  const sid = req.cookies.sid;\n  res.setHeader('X-Total', '1');\n  res.cookie('session', 'v');\n  res.status(201).json({ id: 1, name });\n};\n",
+    'server/app.ts': "import express from 'express';\nimport { createUser } from './controller';\nimport { userSchema } from './schemas';\nconst app = express();\napp.post('/users', validate(userSchema), createUser);\n",
+    'server/fast.ts': "import Fastify from 'fastify';\nconst fastify = Fastify();\nfastify.get('/items', { schema: { querystring: { type: 'object', required: ['q'], properties: { q: { type: 'string' } } }, response: { 200: { type: 'array', items: { type: 'string' } } } } }, async () => []);\n",
+    'server/koa.ts': "import Router from 'koa-router';\nconst router = new Router();\nrouter.put('/notes/:id', async ctx => {\n  const { title } = ctx.request.body;\n  ctx.set('ETag', 'a');\n  ctx.status = 200;\n  ctx.body = { ok: true };\n});\n",
+    'nest/package.json': '{"dependencies":{"@nestjs/common":"^10"}}',
+    'nest/src/dto.ts': "export class CreateOrderDto {\n  @IsString() code: string;\n  @IsOptional() note?: string;\n}\nexport interface OrderView { id: number; code: string }\n",
+    'nest/src/orders.controller.ts': "import { Body, Controller, Post, Query, Param, Headers, HttpCode, Header } from '@nestjs/common';\nimport { CreateOrderDto, OrderView } from './dto';\n@Controller('orders')\nexport class OrdersController {\n  @Post(':shop')\n  @HttpCode(202)\n  @Header('Cache-Control', 'none')\n  create(@Param('shop') shop: string, @Query('dry') dry: boolean, @Headers('x-tenant') tenant: string, @Body() dto: CreateOrderDto): Promise<OrderView> { return null; }\n}\n",
+    'web/package.json': '{"dependencies":{"next":"^14"}}',
+    'web/app/api/search/route.ts': "export async function POST(request) {\n  const q = request.nextUrl.searchParams.get('q');\n  const lang = request.headers.get('accept-language');\n  const { filter } = await request.json();\n  return NextResponse.json({ total: 0 }, { status: 201 });\n}\n",
+    'java/pom.xml': '<project><artifactId>shop</artifactId></project>',
+    'java/src/main/java/a/PetController.java': "package a;\n@RestController\n@RequestMapping(\"/pets\")\npublic class PetController {\n  @PostMapping(value = \"/{id}\", produces = MediaType.APPLICATION_JSON_VALUE)\n  public ResponseEntity<PetView> save(@PathVariable Long id, @RequestParam(required = false) String tag, @RequestHeader(\"X-Client\") String client, @CookieValue(\"sid\") String sid, @RequestBody PetForm form) {\n    return ResponseEntity.created(null).header(\"X-Id\", \"1\").body(null);\n  }\n}\n",
+    'java/src/main/java/a/PetForm.java': "package a;\npublic record PetForm(@NotBlank String name, int age) {}\n",
+    'java/src/main/java/a/PetView.java': "package a;\npublic class PetView { private Long id; @JsonProperty(\"pet_name\") private String name; @JsonIgnore private String secret; }\n",
+  });
+  s = await run(wire.root);
+  const docOf = (verb, route) => {
+    const e = s.access.endpoints.find(x => x.verb === verb && x.route === route);
+    assert.ok(e?.doc, verb + ' ' + route + ' in ' + s.access.endpoints.map(x => x.verb + ' ' + x.route));
+    const list = x => (x?.fields || []).map(f => f.name + ':' + f.type + (f.required ? '!' : '')).join(',') || x?.type || '';
+    return [e.doc.params.filter(p => p.name !== 'Authorization').map(p => p.in + ':' + p.name).sort().join(' '), list(e.doc.body), list(e.doc.response), e.doc.statuses.join(','), e.doc.returns.map(p => p.in + ':' + p.name).sort().join(' ')];
+  };
+  assert.deepStrictEqual(docOf('POST', '/users'), ['cookie:sid header:Content-Type header:x-trace-id', 'name:string!,age:number', 'id:number,name:unknown', '201', 'cookie:session header:X-Total']);
+  assert.deepStrictEqual(docOf('GET', '/items'), ['query:q', '', 'string[]', '200', '']);
+  assert.deepStrictEqual(docOf('PUT', '/notes/{id}'), ['header:Content-Type path:id', 'title:unknown', 'ok:boolean', '200', 'header:ETag']);
+  assert.deepStrictEqual(docOf('POST', '/orders/{shop}'), ['header:Content-Type header:x-tenant path:shop query:dry', 'code:string!,note:string', 'id:number!,code:string!', '202', 'header:Cache-Control']);
+  assert.deepStrictEqual(docOf('POST', '/api/search'), ['header:Content-Type header:accept-language query:q', 'filter:unknown', 'total:number', '201', '']);
+  assert.deepStrictEqual(docOf('POST', '/pets/{id}'), ['cookie:sid header:Content-Type header:X-Client path:id query:tag', 'name:String!,age:int!', 'id:Long,pet_name:String', '201', 'header:Content-Type header:X-Id']);
+  fs.rmSync(wire.root, { recursive: true });
+
+  // Back-end types in families, from Nest, TypeORM, Prisma, Mongoose and zod.
+  const domain = make({
+    'api/package.json': '{"dependencies":{"@nestjs/common":"^10","typeorm":"^0.3","@prisma/client":"^5"}}',
+    'api/src/users/user.entity.ts': "import { Entity, PrimaryGeneratedColumn, OneToMany } from 'typeorm';\n@Entity()\nexport class User {\n  @PrimaryGeneratedColumn() id: number;\n  @OneToMany(() => Order, o => o.user) orders: Order[];\n}\n",
+    'api/src/users/dto/create-user.dto.ts': "export class CreateUserDto {\n  name: string;\n  @IsOptional() nick?: string;\n}\nexport class UserResponse extends CreateUserDto { id: number; }\nexport enum UserStatus { Active = 'a' }\n",
+    'api/src/orders/order.schema.ts': "import { Schema } from 'mongoose';\nexport const orderSchema = new Schema({ total: { type: Number, required: true }, user: { type: Schema.Types.ObjectId, ref: 'User' } });\n",
+    'api/prisma/schema.prisma': "model Product {\n  id    Int     @id\n  name  String?\n}\n",
+  });
+  s = await run(domain.root);
+  assert.deepStrictEqual(s.access.entities.map(e => [e.family, e.name, e.role, e.fields.map(f => f.name).join()].join(' ')), [
+    'Order Order entity total,user', 'Product Product entity id,name', 'User CreateUserDto request name,nick', 'User User entity id,orders', 'User UserResponse response name,nick,id', 'User UserStatus enum Active']);
+  assert.strictEqual(s.access.entities.find(e => e.name === 'Product').path, 'api/prisma/schema.prisma');
+  fs.rmSync(domain.root, { recursive: true });
+
+  // The screen scripts share one scope in the webview, so a repeated name would blank the panel.
+  const media = path.join(__dirname, '..', 'media');
+  new (require('vm').Script)(['i18n', 'icons', 'common', 'structure', 'views', 'architecture', 'screens', 'access', 'main'].map(n => fs.readFileSync(path.join(media, n + '.js'), 'utf8')).join(';\n'));
+
   for (const p of [styles, nextApp, bare]) fs.rmSync(p.root, { recursive: true });
   fs.rmSync(web.root, { recursive: true }); fs.rmSync(spring.root, { recursive: true });
   console.log('analyzer tests passed');
